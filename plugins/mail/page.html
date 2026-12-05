@@ -1,0 +1,614 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark">
+<title>Mail</title>
+<link rel="icon" href="icon?name=internet-mail&amp;size=32">
+<style>:root { --surface: #1d1a16; --glass: #1d1a16b3; --fg: #e8e2d4; --fg-dim: #b5aea3; --outline: #4a4438; --primary: #d4a94a; }</style>  <!-- without Noctalia -->
+<link rel="stylesheet" href="colors.css">
+<style>
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+/* the desktop wallpaper, blurred and darkened by Noctalia as Speed Dial's, under glass panes */
+html { background: var(--surface); }
+html::before { content: ''; position: fixed; inset: 0; z-index: -1; background: url("wallpaper") center / cover; }
+body { color: var(--fg); font: 14px/1.45 system-ui, sans-serif; padding: .8rem; gap: .8rem;
+       display: grid; grid-template: auto 1fr / 14rem minmax(20rem, 30rem) 1fr; }
+.glass { background: var(--glass); border: 1px solid color-mix(in srgb, var(--outline) 45%, transparent); border-radius: 8px; }
+.ui { font-family: "Exocet Blizzard OT", sans-serif; letter-spacing: .15em; text-transform: uppercase; font-size: .78rem; }
+.ic { width: 16px; height: 16px; vertical-align: -3px; margin-right: .45rem; }
+button, select, input, textarea { font: inherit; color: var(--fg); }
+button { background: none; border: 1px solid transparent; border-radius: 8px; padding: .3rem .6rem; cursor: pointer; white-space: nowrap; }
+button:hover { border-color: var(--outline); background: var(--glass); }
+button.main { border-color: var(--primary); color: var(--primary); }
+select, input, textarea { background: color-mix(in srgb, var(--surface) 55%, transparent); border: 1px solid var(--outline);
+                          border-radius: 8px; padding: .3rem .5rem; }
+input:focus, textarea:focus, select:focus { outline: none; border-color: var(--primary); }
+
+#top { grid-column: 1 / -1; display: flex; gap: .6rem; align-items: center; padding: .5rem .8rem; }
+#search { flex: 0 1 26rem; text-transform: none; letter-spacing: 0; font: 14px system-ui, sans-serif; }
+#status { margin-left: auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+          color: var(--fg-dim); font-size: .85rem; text-transform: none; letter-spacing: 0; font-family: system-ui, sans-serif; }
+#status.err { color: var(--primary); }
+.senderr { border: 2px solid var(--primary); border-radius: 8px; padding: .6rem .8rem; color: var(--fg); white-space: pre-wrap; }
+.senderr b { color: var(--primary); }
+
+#folders, #list, #pane { overflow-y: auto; min-height: 0; }
+@media (max-width: 90rem) {  /* narrow window: the list (3/10) above the mail (7/10); writing: the mail alone */
+  body { grid-template: auto 3fr 7fr / 14rem 1fr; }
+  #folders { grid-row: 2 / 4; }
+  #list { grid-area: 2 / 2; }
+  #pane { grid-area: 3 / 2; }
+  body:has(#pane > form) #list { display: none; }
+  body:has(#pane > form) #pane { grid-row: 2 / 4; }
+}
+#folders { padding: .6rem 0; }
+a.folder, a.row, a.att { text-decoration: none; }
+a.att { color: var(--fg); }
+.folder { display: flex; align-items: center; padding: .4rem 1rem; cursor: pointer; color: var(--fg-dim); }
+.folder:hover { color: var(--fg); }
+.folder.on { color: var(--primary); }
+.folder b { margin-left: auto; font-weight: normal; color: var(--primary); }
+#folders summary { display: flex; align-items: center; padding: .5rem 0 .3rem .4rem; cursor: pointer; color: var(--fg); }
+#folders summary::before { content: '▸'; width: .9rem; }
+#folders details[open] > summary::before { content: '▾'; }
+#folders summary .folder { flex: 1; padding: 0 1rem 0 0; }
+#folders summary .folder:not(.on) { color: var(--fg); }
+#folders details + details { margin-top: .6rem; }
+
+.row { display: grid; color: inherit; grid-template-columns: 2rem 1fr auto; gap: .1rem .6rem; padding: .55rem 1rem .55rem .9rem;
+       border-left: 3px solid transparent; border-bottom: 1px solid color-mix(in srgb, var(--outline) 30%, transparent);
+       cursor: pointer; color: var(--fg-dim); }
+.row:hover { background: color-mix(in srgb, var(--surface) 40%, transparent); }
+.row.on { border-left-color: var(--primary); background: color-mix(in srgb, var(--surface) 55%, transparent); }
+.row.unread { color: var(--fg); }
+.row.unread .who { font-weight: 600; }
+.row .who, .row .subj { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .date { font-size: .8rem; text-align: right; }
+.row .marks { text-align: right; }
+.av { grid-row: span 2; align-self: center; position: relative; width: 2rem; height: 2rem; border-radius: 50%;
+      display: grid; place-items: center; font-size: .75rem; font-weight: 600; color: #1d1a16; }
+.av.logo { background: #f4efe4; }  /* paper disc under logos that are drawn on nothing */
+.av img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.av .tick { position: absolute; right: -.2rem; bottom: -.2rem; width: .9rem; height: .9rem; border-radius: 50%; display: grid;
+            place-items: center; font-size: .6rem; background: var(--primary); color: #1d1a16; }
+.row .marks .ic { width: 14px; height: 14px; margin: 0 0 0 .25rem; opacity: .8; }
+#more, .none { padding: 1rem; text-align: center; color: var(--fg-dim); }
+
+#pane { display: flex; flex-direction: column; overflow: hidden; }
+#empty { margin: auto; opacity: .25; width: 96px; height: 96px; }
+.head { padding: 1rem 1.4rem .6rem; border-bottom: 1px solid color-mix(in srgb, var(--outline) 45%, transparent); }
+.head h1 { font-size: 1.15rem; font-weight: 600; margin: 0 0 .5rem; }
+.head .meta { color: var(--fg-dim); font-size: .88rem; }
+.head .sender { display: flex; gap: .8rem; align-items: center; }
+.head .sender .av { width: 2.6rem; height: 2.6rem; flex: none; font-size: .9rem; }
+.person { color: var(--fg); text-decoration: none; cursor: pointer; }
+.person small { color: var(--fg-dim); font-size: inherit; }
+.person:hover, .person:hover small { color: var(--primary); }
+.tools { display: flex; flex-wrap: wrap; gap: .2rem; margin-top: .6rem; align-items: center; }
+.atts { display: flex; flex-wrap: wrap; gap: .4rem; padding: .6rem 1.4rem; border-bottom: 1px solid color-mix(in srgb, var(--outline) 45%, transparent); }
+.att { border: 1px solid var(--outline); border-radius: 8px; padding: .2rem .5rem; cursor: pointer; font-size: .85rem; }
+.att:hover { border-color: var(--primary); }
+.att small { color: var(--fg-dim); margin-left: .4rem; }
+.att .x { margin-left: .4rem; color: var(--fg-dim); }
+.att .x:hover { color: var(--primary); }
+.invite { display: flex; gap: 1rem; padding: .9rem 1.4rem; border-bottom: 1px solid color-mix(in srgb, var(--outline) 45%, transparent); }
+.invite > img { width: 48px; height: 48px; }
+.invite b { font-size: 1.02rem; }
+.invite .meta { color: var(--fg-dim); font-size: .88rem; }
+.invite .meta span { color: var(--fg); }
+.invite .state { color: var(--primary); text-transform: none; letter-spacing: 0; font-family: system-ui, sans-serif; margin-left: .4rem; }
+.notice { padding: .4rem 1.4rem; font-size: .85rem; color: var(--fg-dim); }
+.text { padding: 1rem 1.4rem; white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto; }
+a { color: var(--primary); }
+/* HTML mail keeps its own look: a sheet of paper in the pane */
+iframe { flex: 1; width: auto; border: 0; background: #f4efe4; margin: .8rem; border-radius: 8px; min-height: 20rem; }
+
+form { display: flex; flex-direction: column; gap: .5rem; padding: 1rem 1.4rem; flex: 1; overflow-y: auto; }
+form label { display: grid; grid-template-columns: 4.5rem 1fr; align-items: center; gap: .6rem; position: relative; }
+form textarea { flex: 1; min-height: 16rem; resize: none; font: 14px/1.5 ui-monospace, monospace; }
+.suggest { position: absolute; left: 5.1rem; right: 0; top: 100%; z-index: 5; background: var(--surface);
+           border: 1px solid var(--outline); border-radius: 8px; max-height: 14rem; overflow-y: auto; }
+.suggest div { padding: .25rem .5rem; cursor: pointer; }
+.suggest div.on, .suggest div:hover { background: var(--glass); color: var(--primary); }
+</style>
+</head>
+<body>
+<div id="top" class="ui glass">
+  <button class="main" data-do="compose"><img class="ic" src="icon?name=mail-message-new" alt="">Write</button>
+  <input id="search" type="search" placeholder="Search">
+  <button data-do="sync" title="Fetch mail now"><img class="ic" src="icon?name=view-refresh" alt="">Sync</button>
+  <span id="status"></span>
+</div>
+<nav id="folders" class="ui glass"></nav>
+<div id="list" class="glass"></div>
+<main id="pane" class="glass"></main>
+<!-- Not run by the page: the plugin runs it in Falkon's isolated world, the only one with the
+     web channel to the plugin (window.external.extra.mail); web pages cannot reach it. -->
+<script type="text/x-mail" id="code">
+if (location.protocol !== 'extension:' || location.host !== 'mail' || window.mailpage) return;
+// Falkon's right-click menu (built by the plugin) runs its choice here: [kind, key, op],
+// kind m = mail (key: id), f = folder, a = attachment (key: number), p = person, '' = the page
+window.mailpage = {
+  async act([kind, key, op]) {
+    if (op === 'folders') {  // a folder made or deleted: the open one may be gone
+      await loadFolders();
+      if (!S.search && S.folder !== ALL && S.folder !== UNREAD && !S.folders.some(f => f.name === S.folder)) $(`[data-folder="${ALL}"]`).click();
+      return;
+    }
+    if (kind === 'm') {
+      if (!S.msg || S.msg.id !== key) await open(key);
+      if (op.startsWith('move:')) return moveTo(op.slice(5));
+      if (op === 'read') { await tag(['-unread']); const it = cur(); if (it) it.unread = false; renderList(); loadFolders(); return; }
+      if (op !== 'open' && actions[op]) actions[op]();
+    } else if (kind === 'f') {
+      if (op === 'readall') { await api('readall', {folder: key}); loadFolders(); loadList(); return; }
+      $(`.folder[data-folder="${CSS.escape(key)}"]`)?.click();
+    } else if (kind === 'a') {
+      api('attachment', {id: S.msg.id, folder: folderOf(), n: +key, save: op === 'save'});
+    } else if (kind === 'p') {
+      compose('', {to: key});
+    } else if (actions[op]) actions[op]();
+  },
+};
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const linkify = s => esc(s).replace(/\bhttps?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]]/g, u => `<a href="${u}" target="_blank">${u}</a>`);
+const ic = (name, title = '') => `<img class="ic" src="icon?name=${name}" alt="" title="${title}">`;
+const EMPTY = '<img id="empty" src="icon?name=internet-mail&size=96" alt="">';
+const ALL = ':all', UNREAD = ':unread';  // the views (plugin's VIEWS): all mail, unread mail of every folder
+const FOLDER_ICONS = {[UNREAD]: 'mail-unread', INBOX: 'mail-folder-inbox', Sent: 'mail-folder-sent', Drafts: 'document-edit', Spam: 'mail-mark-junk',
+                      Junk: 'mail-mark-junk', Trash: 'user-trash', Archives: 'folder-documents', Queue: 'mail-folder-outbox'};
+// people as links: a click writes to them
+const people = list => list.map(([n, a]) =>
+  `<a class="person" href="#p=${encodeURIComponent(n ? `${n} <${a}>` : a)}" data-to="${esc(n ? `${n} <${a}>` : a)}" title="Write to ${esc(a)}">${esc(n || a)}${n ? ` <small>&lt;${esc(a)}&gt;</small>` : ''}</a>`).join(', ');
+const size = n => n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.ceil(n / 1e3) + ' kB';
+
+// --- channel to the plugin: api(op, args) -> Promise of the JSON answer ---
+let bridge = null;
+const waiting = [];
+const connect = () => {
+  bridge = (window.external && window.external.extra && window.external.extra.mail) || null;
+  if (bridge) waiting.splice(0).forEach(f => f());
+};
+document.addEventListener('_falkon_external_created', connect);
+connect();
+const status = (msg, err) => { const s = $('#status'); s.textContent = s.title = msg || ''; s.className = err ? 'err' : ''; };  // one line, all of it in the tooltip
+const api = (op, args = {}) => new Promise(resolve => {
+  const go = () => bridge.call(op, JSON.stringify(args), s => {
+    const r = JSON.parse(s);
+    if (r.error) status(r.error, true);
+    resolve(r);
+  });
+  bridge ? go() : waiting.push(go);
+});
+
+// --- state ---
+const S = {folders: [], folder: ALL, search: '', items: [], more: false, sel: null, rev: '', msg: null, me: [], logos: {}};
+
+async function loadFolders() {
+  const r = await api('folders');
+  if (r.error) return;
+  if (S.noaccount && !r.noaccount) status('');  // the account is here now
+  S.noaccount = !!r.noaccount;
+  S.folders = r.folders; S.rev = r.rev;
+  // as Vivaldi: "All mail" (Unread and the special folders), then "Folders" (the others, subfolders
+  // of the special ones too, sorted by name)
+  const link = (f, path, label, icon) =>
+    `<a class="folder${f.name === S.folder && !S.search ? ' on' : ''}" href="#f=${encodeURIComponent(f.name)}" data-folder="${esc(f.name)}" style="padding-left:${1 + path.split('/').length - 1}rem">
+       ${ic(icon)}${esc(label)}${f.unread ? `<b>${f.unread}</b>` : ''}</a>`;
+  const top = S.folders.filter(f => f.special && !f.depth);
+  const rest = S.folders.filter(f => !(f.special && !f.depth))
+    .map(f => [f, f.special ? f.name.split('/').slice(1).join('/') : f.name])
+    .sort((a, b) => a[1].toLowerCase().localeCompare(b[1].toLowerCase()));
+  const closed = store.get('closed', []);
+  const section = (title, body, head = title) => `<details${closed.includes(title) ? '' : ' open'}><summary>${head}</summary>${body}</details>`;
+  const all = `<a class="folder${S.folder === ALL && !S.search ? ' on' : ''}" href="#f=${ALL}" data-folder="${ALL}">All mail</a>`;
+  $('#folders').innerHTML =
+    section('All mail', link({name: UNREAD, unread: r.unread}, '', 'Unread', FOLDER_ICONS[UNREAD])
+      + top.map(f => link(f, '', f.name, FOLDER_ICONS[f.name] || 'folder')).join(''), all)
+    + section('Folders', rest.map(([f, path]) => link(f, path, path.split('/').pop(), 'folder')).join(''));
+  const inbox = S.folders.find(f => f.name === 'INBOX');
+  document.title = inbox && inbox.unread ? `Mail (${inbox.unread})` : 'Mail';
+}
+
+let listed = 0;  // the last list asked for: an older answer (slower search) is dropped
+async function loadList(append = false) {
+  const n = ++listed;
+  const r = await api('list', {folder: S.search ? '' : S.folder, search: S.search, offset: append ? S.items.length : 0});
+  if (r.error || n !== listed) return;
+  S.items = append ? S.items.concat(r.items) : r.items;
+  S.more = r.more;
+  renderList();
+  loadLogos();
+}
+
+// the sender at a glance: the brand's logo (BIMI) when the mail proved its domain (DMARC), a tick when the
+// brand lists a certificate for it; else initials on a pigment disc, one colour per address (Tab stacks' pigments)
+const PIGMENTS = ['#9a958c', '#5f7d95', '#a8594a', '#c69a3f', '#7d8f5a', '#c98f96', '#8f80a8', '#5f9ea0', '#c47a45'];
+function avatar(m) {
+  const b = m.dmarc && S.logos[m.dmarc];
+  if (b && b.logo) return `<div class="av logo"><img src="logo?d=${encodeURIComponent(m.dmarc)}" alt="">${
+    b.cert ? '<span class="tick" title="Verified sender: logo with a certificate">✓</span>' : ''}</div>`;
+  const words = (m.who || m.addr || '?').split(',')[0].replace(/["'()]/g, '').replace(/@.*/, '').split(/[\s._-]+/).filter(Boolean);
+  const ini = ((words[0] || '?')[0] + (words.length > 1 ? words[1][0] : '')).toUpperCase();
+  let n = 0; for (const c of m.addr || m.who || '') n = (n * 31 + c.charCodeAt(0)) | 0;
+  return `<div class="av" style="background:${PIGMENTS[Math.abs(n) % PIGMENTS.length]}">${esc(ini)}</div>`;
+}
+async function loadLogos() {  // BIMI of the domains not asked yet, in the background
+  const domains = [...new Set(S.items.map(m => m.dmarc).filter(d => d && !(d in S.logos)))];
+  if (!domains.length) return;
+  domains.forEach(d => S.logos[d] = null);
+  const r = await api('logos', {domains});
+  if (r.error) return;
+  const j = await sent(r.job);
+  if (j.state === 'done') {
+    Object.assign(S.logos, j.result); renderList();
+    if (S.msg && S.msg.dmarc in j.result && $('#pane .head')) renderMessage();  // the open mail, not a reply being written
+  }
+}
+
+function renderList() {
+  $('#list').innerHTML = S.items.map(m =>
+    `<a class="row${m.unread ? ' unread' : ''}${m.id === S.sel ? ' on' : ''}" href="#m=${encodeURIComponent(m.id)}" data-id="${esc(m.id)}">
+       ${avatar(m)}<div class="who">${esc(m.who)}</div><div class="date">${esc(m.date)}</div>
+       <div class="subj">${esc(m.subject || '(no subject)')}</div>
+       <div class="marks">${m.flagged ? ic('mail-mark-important', 'Flagged') : ''}${m.att ? ic('mail-attachment', 'Attachment') : ''}${m.replied ? ic('mail-reply-sender', 'Replied') : ''}${m.passed ? ic('mail-forward', 'Forwarded') : ''}</div></a>`).join('')
+    + (S.more ? '<div id="more">…</div>' : '')
+    || `<div class="none">${S.noaccount ? 'No mail account: add one in Mail’s Settings (Preferences → Extensions), or run mail-setup'
+                              : S.search ? 'Nothing found' : 'No mail here'}</div>`;
+}
+
+const cur = () => S.msg && S.items.find(m => m.id === S.msg.id);  // the open mail's row, if listed
+// this browser's own memory for the page (drafts, trusted senders); may be unavailable
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+const sender = m => ((m.from[0] || [])[1] || '').toLowerCase();
+const folderOf = () => S.msg ? S.msg.folder : S.folder;
+
+async function open(id) {
+  S.sel = id;
+  const item = S.items.find(m => m.id === id);  // the row clicked, not the mail still open
+  renderList();
+  const r = await api('read', {id, folder: S.search ? '' : S.folder});
+  if (r.error || S.sel !== id) return;
+  S.msg = r; S.images = false; S.asText = false;
+  if (item && item.unread) { item.unread = false; renderList(); loadFolders(); }
+  renderMessage();
+}
+
+function renderMessage() {
+  const m = S.msg;
+  const trusted = store.get('trusted', []).includes(sender(m));
+  const images = S.images || trusted, asText = m.html != null && S.asText;
+  const who = esc(sender(m));
+  const bar = m.html == null ? '' : `<div class="notice"><a href="#" data-do="astext">${asText ? 'Show HTML' : 'Show as text'}</a>${
+    !m.remote || asText ? '' : trusted ? ` · Images shown: ${who} is trusted · <a href="#" data-do="untrust">Stop</a>`
+    : images ? '' : ` · Remote images blocked: <a href="#" data-do="images">show them</a> · <a href="#" data-do="trust">always for ${who}</a>`}</div>`;
+  const moves = S.folders.filter(f => f.name !== m.folder).map(f => `<option>${esc(f.name)}</option>`).join('');
+  $('#pane').innerHTML = `
+    <div class="head">
+      <h1>${esc(m.subject || '(no subject)')}</h1>
+      <div class="sender">${avatar({who: (m.from[0] || [])[0], addr: m.addr, dmarc: m.dmarc})}<div>
+        <div class="meta">From ${people(m.from)}</div>
+        <div class="meta">To ${people(m.to)}${m.cc.length ? ` · Cc ${people(m.cc)}` : ''}</div>
+        <div class="meta">${esc(m.date)}</div></div></div>
+      <div class="tools ui">
+        <button data-do="reply">${ic('mail-reply-sender')}Reply</button><button data-do="all">${ic('mail-reply-all')}Reply all</button>
+        <button data-do="forward">${ic('mail-forward')}Forward</button>
+        <button data-do="unread">${ic('mail-mark-unread')}Unread</button><button data-do="flag">${ic('mail-mark-important')}${m.flagged ? 'Unflag' : 'Flag'}</button>
+        <select data-do="move"><option value="">Move to…</option>${moves}</select>
+        ${m.folder === 'Spam' ? `<button data-do="notspam">${ic('mail-folder-inbox')}Not spam</button>` : `<button data-do="spam">${ic('mail-mark-junk')}Spam</button>`}
+        <button data-do="delete">${ic('edit-delete')}${m.folder === 'Trash' ? 'Delete for good' : 'Delete'}</button>
+      </div>
+    </div>
+    ${m.atts.length ? `<div class="atts">${m.atts.map(a =>
+      `<a class="att" href="#a=${a.n}" data-n="${a.n}" title="Open">${ic('mail-attachment')}${esc(a.name)}<small>${size(a.size)}</small></a>`).join('')}</div>` : ''}
+    ${m.invite ? inviteHtml(m.invite) : ''}
+    ${bar}
+    ${m.html != null && !asText ? '<iframe sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>' : `<div class="text">${linkify(m.text || '')}</div>`}`;
+  inviteState();
+  if (m.html != null && !asText) {
+    const csp = images ? "default-src 'none'; img-src https: http: data:; style-src 'unsafe-inline' https: http:; font-src https: http: data:"
+                       : "default-src 'none'; img-src data:; style-src 'unsafe-inline'";
+    // color-scheme light: mails written for a white page (Outlook's "windowtext"...) get dark text,
+    // not the dark page's light system colours
+    $('#pane iframe').srcdoc = `<!doctype html><meta charset="utf-8"><meta name="color-scheme" content="light">`
+      + `<meta http-equiv="Content-Security-Policy" content="${csp}"><base target="_blank">`
+      + `<style>:root{color-scheme:light;background:#f4efe4}body{margin:1rem 1.4rem;font:14px/1.5 system-ui,sans-serif;color:#1a1712}img{max-width:100%;height:auto}</style>` + m.html;
+  }
+}
+
+// --- invitations: Accept / Maybe / Decline, the event on the calendar Noctalia shows ---
+const ANSWER = {ACCEPTED: 'Accepted', TENTATIVE: 'Maybe', DECLINED: 'Declined', 'NEEDS-ACTION': 'Not answered'};
+function inviteHtml(v) {
+  if (v.error) return `<div class="invite"><div class="meta">${esc(v.error)}</div></div>`;
+  const btn = (a, label, icon) => `<button data-invite="${a}"${v.answer === a ? ' class="main"' : ''}>${ic(icon)}${label}</button>`;
+  const tools = v.method === 'REQUEST' ? btn('ACCEPTED', 'Accept', 'dialog-ok-apply') + btn('TENTATIVE', 'Maybe', 'view-calendar') + btn('DECLINED', 'Decline', 'dialog-cancel')
+              : v.method === 'CANCEL' ? `<button data-invite="remove">${ic('edit-delete')}Remove from calendar</button>` : '';
+  const note = v.method === 'CANCEL' ? 'Cancelled by the organizer'
+             : v.method === 'REPLY' ? v.replies.map(([n, a]) => `${esc(n)}: ${ANSWER[a] || esc(a)}`).join(', ') : '';
+  return `<div class="invite"><img src="icon?name=x-office-calendar&size=48" alt="">
+    <div><b>${esc(v.summary)}</b>
+      <div class="meta"><span>${esc(v.when)}</span></div>
+      ${v.where ? `<div class="meta">${linkify(v.where)}</div>` : ''}
+      <div class="meta">Organizer <span>${esc(v.organizer)}</span></div>
+      ${note ? `<div class="meta">${note}</div>` : ''}
+      ${tools ? `<div class="tools ui">${tools}<span class="state"></span></div>` : ''}</div></div>`;
+}
+async function inviteState() {
+  const m = S.msg;
+  if (!m.invite || m.invite.error || !['REQUEST', 'CANCEL'].includes(m.invite.method)) return;
+  const r = await job(api('invite_state', {id: m.id, folder: m.folder}));
+  if (r.error || S.msg !== m || !$('.invite .state')) return;
+  if (r.in && r.answer && r.answer !== 'NEEDS-ACTION' && m.invite.answer !== r.answer) { m.invite.answer = r.answer; renderMessage(); return; }
+  $('.invite .state').textContent = r.nocal ? '' : r.in ? 'In your calendar' : (m.invite.method === 'CANCEL' ? 'Not in your calendar' : '');
+}
+async function answerInvite(answer) {
+  const m = S.msg;
+  if (answer === 'remove') {
+    const r = await job(api('invite_remove', {id: m.id, folder: m.folder}));
+    if (!r.error) { status(r.changed ? 'Removed from the calendar' : 'Nothing to remove from the calendar'); setTimeout(() => status(''), 3000); inviteState(); }
+    return;
+  }
+  status('Answering…');
+  const r = await api('invite_answer', {id: m.id, folder: m.folder, answer});
+  if (r.error) return;
+  const j = await sent(r.job);
+  if (j.state !== 'sent') return status(j.error || 'Answer not sent', true);
+  m.invite.answer = answer;
+  const it = cur(); if (it) it.replied = true;
+  renderList();
+  if (S.msg === m) renderMessage();
+  const cal = !j.calendar ? '' : answer === 'DECLINED' ? ', off your calendar' : ', in your calendar';  // only what really changed
+  status(`${ANSWER[answer]}: answer sent${cal}`); setTimeout(() => status(''), 4000);
+}
+// a mail handed to msmtp, or a call to the calendar server: wait until it is done or failed
+async function sent(job) {
+  for (;;) {
+    const j = await api('job', {job});
+    if (j.state !== 'sending') return j;
+    await new Promise(r => setTimeout(r, 400));
+  }
+}
+// the result of a calendar call ({error} when it failed, shown on the status line)
+async function job(call) {
+  const r = await call;
+  if (r.error) return r;
+  const j = await sent(r.job);
+  if (j.state === 'error') { status(j.error, true); return j; }
+  return j.result || {};
+}
+
+// --- actions on the open message ---
+async function moveTo(dest) {
+  const id = S.msg.id;
+  const at = S.items.findIndex(m => m.id === id);  // -1: the list shows another folder now
+  const r = await api('move', {id, folder: S.msg.folder, dest});
+  if (r.error) return;
+  if (at >= 0) S.items.splice(at, 1);
+  const next = at >= 0 ? S.items[Math.min(at, S.items.length - 1)] : null;
+  S.sel = null; S.msg = null;
+  $('#pane').innerHTML = EMPTY;
+  renderList();
+  loadFolders();
+  if (next) open(next.id);
+}
+
+async function tag(tags) {
+  await api('tag', {id: S.msg.id, tags});
+}
+
+const actions = {
+  compose: () => compose(''),
+  reply: () => compose('reply'), all: () => compose('all'), forward: () => compose('forward'),
+  sync: async () => {
+    status('Syncing…');
+    const r = await job(api('sync'));
+    if (r.error) return;
+    status('Synced'); setTimeout(() => status(''), 3000);
+    loadFolders(); loadList();
+  },
+  unread: async () => { await tag(['+unread']); const it = cur(); if (it) it.unread = true; renderList(); loadFolders(); },
+  flag: async () => { const on = !S.msg.flagged; await tag([on ? '+flagged' : '-flagged']); S.msg.flagged = on; const it = cur(); if (it) it.flagged = on; renderList(); renderMessage(); },
+  spam: () => moveTo('Spam'), notspam: () => moveTo('INBOX'),
+  delete: () => moveTo(S.msg.folder === 'Trash' ? '' : 'Trash'),
+  images: () => { S.images = true; renderMessage(); },
+  astext: () => { S.asText = !S.asText; renderMessage(); },
+  trust: () => { store.set('trusted', [...new Set([...store.get('trusted', []), sender(S.msg)])]); renderMessage(); },
+  untrust: () => { store.set('trusted', store.get('trusted', []).filter(a => a !== sender(S.msg))); S.images = false; renderMessage(); },
+};
+
+document.addEventListener('click', e => {
+  const t = e.target;
+  const act = t.closest('[data-do]');
+  if (act && act.tagName !== 'SELECT' && actions[act.dataset.do]) { e.preventDefault(); actions[act.dataset.do](); return; }
+  if (t.closest('a.folder, a.row, a.att, a.person')) e.preventDefault();
+  const f = t.closest('.folder');
+  if (f) { S.folder = f.dataset.folder; S.search = ''; $('#search').value = ''; S.sel = null; loadFolders(); loadList(); $('#list').scrollTop = 0; return; }
+  const row = t.closest('.row');
+  if (row) { open(row.dataset.id); return; }
+  const inv = t.closest('[data-invite]');
+  if (inv) { answerInvite(inv.dataset.invite); return; }
+  const person = t.closest('.person');
+  if (person) { e.preventDefault(); compose('', {to: person.dataset.to}); return; }
+  const att = t.closest('.att[data-n]');
+  if (att) api('attachment', {id: S.msg.id, folder: folderOf(), n: +att.dataset.n});
+});
+document.addEventListener('change', e => {
+  if (e.target.matches('select[data-do="move"]') && e.target.value) moveTo(e.target.value);
+});
+let typing;  // search as you type, once typing pauses
+$('#search').addEventListener('input', e => {
+  clearTimeout(typing);
+  typing = setTimeout(() => { S.search = e.target.value.trim(); S.sel = null; loadFolders(); loadList(); $('#list').scrollTop = 0; }, 300);
+});
+$('#search').addEventListener('keydown', e => {
+  if (e.key === 'Enter' || e.key === 'Escape') clearTimeout(typing);
+  if (e.key === 'Enter') { S.search = e.target.value.trim(); S.sel = null; loadFolders(); loadList(); }
+  if (e.key === 'Escape') { e.target.value = ''; S.search = ''; loadFolders(); loadList(); }
+});
+$('#list').addEventListener('scroll', e => {
+  const l = e.target;
+  if (S.more && l.scrollTop + l.clientHeight > l.scrollHeight - 200) { S.more = false; loadList(true); }
+});
+document.addEventListener('keydown', e => {
+  if (e.target.closest('input, textarea, select') || !S.items.length) return;
+  const at = S.items.findIndex(m => m.id === S.sel);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    const next = S.items[Math.max(0, Math.min(S.items.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)))];
+    if (next && next.id !== S.sel) { open(next.id); $(`.row[data-id="${CSS.escape(next.id)}"]`)?.scrollIntoView({block: 'nearest'}); }
+  } else if (e.key === 'Delete' && S.msg && S.msg.folder !== 'Trash') moveTo('Trash');  // for good: the button only
+});
+
+// --- compose: new mail, reply, reply all, forward ---
+let addresses = null;
+async function compose(kind, prefill = {}) {
+  const id = kind && S.msg ? S.msg.id : '';  // the open mail, even when the list moved on
+  const d = await api('draft', {kind, id, folder: folderOf()});
+  if (d.error) return;
+  Object.assign(d, prefill);
+  if (!S.me.length) S.me = (await api('identities')).me || [];
+  if (!addresses) api('addresses').then(r => { addresses = r.addresses || []; });
+  const files = [];
+  // drafts: kept in this browser until sent or discarded, one per new mail / reply / forward
+  const key = 'draft:' + (kind ? `${kind}:${id}` : 'new');
+  const saved = Object.keys(prefill).length ? null : store.get(key, null);
+  if (saved) { Object.assign(d, saved.d); files.push(...saved.files); status('Draft restored'); setTimeout(() => status(''), 3000); }
+  const from = [...new Set([d.from, ...S.me])].filter(Boolean).map(a => `<option${a === d.from ? ' selected' : ''}>${esc(a)}</option>`).join('');
+  $('#pane').innerHTML = `
+    <form autocomplete="off">
+      <label><span class="ui">From</span><select name="from">${from}</select></label>
+      <label><span class="ui">To</span><input name="to" value="${esc(d.to)}"></label>
+      <label><span class="ui">Cc</span><input name="cc" value="${esc(d.cc)}"></label>
+      <label><span class="ui">Bcc</span><input name="bcc" value="${esc(d.bcc || '')}"></label>
+      <label><span class="ui">Subject</span><input name="subject" value="${esc(d.subject)}"></label>
+      <div class="atts" style="padding:0;border:0"></div>
+      <textarea name="body"></textarea>
+      <div class="senderr" hidden></div>
+      <div class="tools ui"><button type="submit" class="main">${ic('mail-send')}Send</button>
+        <button type="button" data-c="attach">${ic('mail-attachment')}Attach…</button>
+        <button type="button" data-c="discard">${ic('edit-delete')}Discard</button></div>
+    </form>`;
+  const form = $('#pane form');
+  form.body.value = d.body;
+  const atts = form.querySelector('.atts');
+  const showAtts = () => {
+    atts.innerHTML = (d.fwd ? d.fwd.names.map(n => `<span class="att">${esc(n)}<small>forwarded</small></span>`) : []).concat(
+      files.map((f, i) => `<span class="att">${esc(f.name)}<small>${size(f.size)}</small><span class="x" data-i="${i}">✕</span></span>`)).join('');
+  };
+  showAtts();
+  let timer = null;
+  const save = () => { clearTimeout(timer); timer = setTimeout(() => store.set(key, {files, d: Object.fromEntries(
+    ['from', 'to', 'cc', 'bcc', 'subject', 'body'].map(k => [k, form[k].value]))}), 400); };
+  form.addEventListener('input', save);
+  form.addEventListener('change', save);
+  if (kind && kind !== 'forward') {  // a reply: the cursor at the top, above the quote, and the view there too
+    form.body.setSelectionRange(0, 0);
+    form.body.focus({preventScroll: true});
+    form.body.scrollTop = 0; form.scrollTop = 0;
+  } else form.to.focus();
+  form.addEventListener('click', async e => {
+    const x = e.target.closest('.x');
+    if (x) { files.splice(+x.dataset.i, 1); showAtts(); save(); return; }
+    const c = e.target.closest('[data-c]');
+    if (!c) return;
+    if (c.dataset.c === 'attach') { const r = await api('attach'); files.push(...(r.files || []).filter(f => !files.some(g => g.path === f.path))); showAtts(); save(); }  // each file once
+    if (c.dataset.c === 'discard') { clearTimeout(timer); store.set(key, null); S.msg ? renderMessage() : ($('#pane').innerHTML = EMPTY); }
+  });
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!form.to.value.trim()) { form.to.focus(); return; }
+    const mail = {from: form.from.value, to: form.to.value, cc: form.cc.value, bcc: form.bcc.value, subject: form.subject.value,
+                  body: form.body.value, irt: d.irt, refs: d.refs, fwd: d.fwd, files: files.map(f => f.path),
+                  reply_to_id: kind === 'reply' || kind === 'all' ? id : ''};
+    const err = form.querySelector('.senderr');
+    const failed = msg => {  // the mail stays here, the error above Send until it really leaves
+      err.innerHTML = `<b>Not sent.</b> ${esc(msg)}\nThe mail is kept here: fix it and press Send again.`;
+      err.hidden = false; err.scrollIntoView({block: 'nearest'}); status('Not sent', true);
+      form.querySelector('[type=submit]').disabled = false;
+    };
+    err.hidden = true;
+    form.querySelector('[type=submit]').disabled = true;
+    status('Sending…');
+    const r = await api('send', {mail});
+    if (r.error) return failed(r.error);
+    const j = await sent(r.job);
+    if (j.state === 'sent') {
+      clearTimeout(timer); store.set(key, null);
+      status('Sent'); setTimeout(() => status(''), 3000);
+      if (S.msg && kind) { const it = cur(); if (it) it[kind === 'forward' ? 'passed' : 'replied'] = true; renderList(); }
+      S.msg ? renderMessage() : ($('#pane').innerHTML = EMPTY);
+    } else failed(j.error || 'The mail server did not take it.');
+  });
+  form.querySelectorAll('input[name=to], input[name=cc], input[name=bcc]').forEach(complete);
+}
+
+// address completion on the last comma-separated part of a field
+function complete(input) {
+  const box = document.createElement('div');
+  box.className = 'suggest'; box.hidden = true;
+  input.parentNode.appendChild(box);
+  let hits = [], on = 0;
+  const part = () => input.value.split(',').pop().trim().toLowerCase();
+  const pick = i => {
+    const parts = input.value.split(',');
+    parts[parts.length - 1] = (parts.length > 1 ? ' ' : '') + hits[i];
+    input.value = parts.join(',') + ', ';
+    box.hidden = true; input.focus();
+  };
+  const show = () => {
+    const p = part();
+    hits = p.length < 2 || !addresses ? [] : addresses.filter(a => a.toLowerCase().includes(p)).slice(0, 8);
+    on = 0;
+    box.innerHTML = hits.map((h, i) => `<div class="${i === on ? 'on' : ''}" data-i="${i}">${esc(h)}</div>`).join('');
+    box.hidden = !hits.length;
+  };
+  input.addEventListener('input', show);
+  input.addEventListener('blur', () => setTimeout(() => { box.hidden = true; }, 150));
+  box.addEventListener('mousedown', e => { const d = e.target.closest('[data-i]'); if (d) { e.preventDefault(); pick(+d.dataset.i); } });
+  input.addEventListener('keydown', e => {
+    if (box.hidden) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      on = (on + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length;
+      box.querySelectorAll('div').forEach((d, i) => d.classList.toggle('on', i === on));
+    } else if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pick(on); }
+    else if (e.key === 'Escape') box.hidden = true;
+  });
+}
+
+// --- live: new mail or changes by mail-sync redraw the folders and the list ---
+setInterval(async () => {
+  if (document.hidden) return;
+  const r = await api('rev');
+  if (r.rev && r.rev !== S.rev) { await loadFolders(); if (!S.search && $('#list').scrollTop < 50) loadList(); }
+}, 10000);
+
+// mailto: links (Falkon mail is the system's mail client): extension://mail/#mailto:a@b?subject=…
+function mailto() {
+  const m = location.hash.slice(1).match(/^mailto:([^?]*)\??(.*)$/i);
+  if (!m) return;
+  history.replaceState(null, '', location.pathname);
+  const q = new URLSearchParams(m[2].replace(/\+/g, '%2B'));
+  const get = k => [...q.entries()].filter(([n]) => n.toLowerCase() === k).map(([, v]) => v).join(', ');
+  compose('', {to: [decodeURIComponent(m[1]), get('to')].filter(Boolean).join(', '), cc: get('cc'), subject: get('subject'), body: get('body')})
+    .then(() => { const f = $('#pane form'); if (f && get('bcc')) f.bcc.value = get('bcc'); });
+}
+window.addEventListener('hashchange', mailto);
+
+$('#pane').innerHTML = EMPTY;
+$('#folders').addEventListener('toggle', e => {  // remember folded sections
+  const t = e.target.querySelector('summary').textContent.trim(), closed = store.get('closed', []).filter(x => x !== t);
+  store.set('closed', e.target.open ? closed : [...closed, t]);
+}, true);
+loadFolders();
+loadList();
+mailto();
+</script>
+</body>
+</html>

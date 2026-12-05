@@ -1,0 +1,122 @@
+#!/bin/sh
+# mail-setup: one mail account for Falkon mail. Writes the configs of mbsync, notmuch, msmtp and
+# goimapnotify (not in git), puts the password in the keyring (secret-tool), then starts the two
+# dinit user services; the first sync then runs in the background.
+# mail-setup                         asks for the account
+# mail-setup NAME ADDRESS IMAP SMTP  password on stdin (Falkon mail's Settings); an empty host
+#                                    means mail.<domain>
+# IMAP on port 993 and SMTP on 465, both TLS; the login is the address. Files that exist are kept.
+set -eu
+C="$HOME/.config"
+DIR="$HOME/.local/share/mail"
+
+if [ $# -ge 4 ]; then
+    name=$1 addr=$2 imap=$3 smtp=$4
+    IFS= read -r pass || :
+else
+    printf 'Name: ' && read -r name
+    printf 'Address: ' && read -r addr
+    printf 'IMAP server [mail.%s]: ' "${addr#*@}" && read -r imap
+    printf 'SMTP server [mail.%s]: ' "${addr#*@}" && read -r smtp
+    printf 'Password: ' && stty -echo && IFS= read -r pass; stty echo; echo
+fi
+case $addr in *@*.*) ;; *) echo "mail-setup: not an address: $addr" >&2; exit 1 ;; esac
+[ -n "$pass" ] || { echo "mail-setup: no password" >&2; exit 1; }
+imap=${imap:-mail.${addr#*@}}
+smtp=${smtp:-mail.${addr#*@}}
+key="service mail user $addr"
+
+for f in isyncrc notmuch-config msmtp/config goimapnotify/goimapnotify.yaml; do
+    [ -e "$C/$f" ] && { echo "mail-setup: $C/$f exists; remove it to start again" >&2; exit 1; }
+done
+FILES="$C/isyncrc $C/notmuch-config $C/msmtp/config $C/goimapnotify/goimapnotify.yaml"
+# shellcheck disable=SC2086 # paths without spaces
+trap 'st=$?; [ "$st" -eq 0 ] || rm -f $FILES' EXIT # a failed setup leaves nothing that blocks a retry
+# shellcheck disable=SC2086 # key is four words
+printf %s "$pass" | secret-tool store --label=Mail $key
+mkdir -p "$DIR/INBOX" "$C/msmtp" "$C/goimapnotify" "$HOME/.local/state"
+
+cat >"$C/isyncrc" <<EOF
+# mbsync: $imap <-> ~/.local/share/mail (Maildir). Written by mail-setup, not in git.
+IMAPAccount mail
+Host $imap
+Port 993
+TLSType IMAPS
+User $addr
+PassCmd "secret-tool lookup $key"
+
+IMAPStore remote
+Account mail
+
+MaildirStore local
+Path ~/.local/share/mail/
+Inbox ~/.local/share/mail/INBOX
+SubFolders Verbatim
+
+Channel mail
+Far :remote:
+Near :local:
+Patterns *
+Create Both
+Expunge Both
+Remove Both
+SyncState *
+CopyArrivalDate yes
+EOF
+
+cat >"$C/notmuch-config" <<EOF
+# notmuch: index of ~/.local/share/mail for Falkon mail. Written by mail-setup, not in git.
+[database]
+path=$DIR
+
+[user]
+name=$name
+primary_email=$addr
+
+[new]
+tags=new;
+ignore=.mbsyncstate;.uidvalidity;.lock
+
+[search]
+exclude_tags=deleted;
+
+[maildir]
+synchronize_flags=true
+EOF
+
+cat >"$C/msmtp/config" <<EOF
+# msmtp: sending for Falkon mail. Written by mail-setup, not in git.
+defaults
+auth on
+tls on
+tls_starttls off
+logfile ~/.local/state/msmtp.log
+
+account mail
+host $smtp
+port 465
+user $addr
+from $addr
+passwordeval "secret-tool lookup $key"
+
+account default : mail
+EOF
+chmod 600 "$C/msmtp/config"
+
+cat >"$C/goimapnotify/goimapnotify.yaml" <<EOF
+# goimapnotify: new inbox mail -> mail-sync. Written by mail-setup, not in git.
+configurations:
+  - host: $imap
+    port: 993
+    tls: true
+    username: $addr
+    passwordCMD: secret-tool lookup $key
+    boxes:
+      - mailbox: INBOX
+        onNewMail: $HOME/bin/mail-sync mail:INBOX
+EOF
+
+NOTMUCH_CONFIG="$C/notmuch-config" notmuch new --quiet
+dinitctl --user enable mail-sync # its first round is the first sync
+dinitctl --user enable goimapnotify
+echo "Mail is set up: the first sync runs now."

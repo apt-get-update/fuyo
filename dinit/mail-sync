@@ -1,0 +1,7 @@
+# Mail sync of all folders every 10 minutes: other folders,
+# mail sent from other devices; new inbox mail comes at once through goimapnotify.
+# Enable: dinitctl --user enable mail-sync
+type            = process
+command         = /bin/sh -c "exec ~/bin/mail-sync --loop"
+smooth-recovery = true
+log-type        = buffer

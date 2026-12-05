@@ -1,0 +1,126 @@
+= 扶揺 Fuyō
+
+== 🦅 2026, the year of the Falkon
+
+Vivaldi is dead. The little songbird sang its four seasons, then winter came and stayed.
+
+The falcon rises on the 扶揺 whirlwind, ninety thousand li, and took the songbird's feathers one by one:
+`tabstack` its accordion stacks, `tint` its tabs in the site's colour, `startpage` its Speed Dial, `mail` its mail client, standing on the shoulders of giants: mbsync, notmuch, msmtp.
+`vim` brought the keys Vimium gave the others, and `redirect` took YouTube out of Mountain View's hands.
+
+Then came the nail in the coffin: Claude rides the falcon now, a gold stack of its own, a gold cursor, a Stop at the edge of the page.
+The last reason to keep the songbird's cage is gone.
+
+Far below, the fox cub (Firefox) still chases its own burning tail, and the hamster (Chrome) still runs its shiny wheel for its keepers in Mountain View.
+Neither ever left the burrow. They were never contenders.
+
+https://www.falkon.org[Falkon] is KDE's browser; 扶揺 Fuyō is seven small Python plugins that give it wings.
+扶揺 (fuyō) is the whirlwind that carries the great bird Peng ninety thousand li up (Chuang Tzu, chapter 1).
+
+image:docs/shots/mail.png[Mail,420] image:docs/shots/speeddial.png[Speed Dial,420]
+
+image:docs/shots/stack.png[A tab stack] image:docs/shots/tint.png[Tabs in the site's colour]
+
+== Install
+
+Falkon with its Python plugins (`pyside6`), then:
+
+[source,sh]
+----
+git clone https://github.com/apt-get-update/fuyo && cd fuyo
+mkdir -p ~/.config/falkon/plugins ~/bin
+ln -s "$PWD"/plugins/* ~/.config/falkon/plugins/
+ln -s "$PWD"/bin/* ~/bin/
+----
+
+Tick the extensions once in Preferences → Extensions; each one has its settings there.
+
+image::docs/shots/extensions.png[Preferences → Extensions,480]
+
+Or take them one by one from store.kde.org: link:store.sh[`./store.sh`] makes one zip per extension in `dist/` for it.
+
+== Extensions
+
+[cols="1,4"]
+|===
+| image:docs/icons/tabstack.svg[tabstack,32] `tabstack` | Vivaldi-style accordion tab stacks: hold a dragged tab over another to stack; Ctrl/Shift+click to select
+| image:docs/icons/tint.svg[tint,32] `tint` | The current tab, the navigation bar and (in Umbriel, a rule in `~/.config/umbriel/falkon.toml`) the window border take the site's colour
+| image:docs/icons/vim.svg[vim,32] `vim` | Vim keys in every page (`?` lists them); `gm`/`gM` play the page or a hinted link in mpv
+| image:plugins/startpage/icon.svg[startpage,32] `startpage` | Speed Dial at `extension://startpage/`, Noctalia colours and wallpaper
+| image:docs/icons/redirect.svg[redirect,32] `redirect` | YouTube pages and embeds open on an Invidious instance (set yours in its settings)
+| image:docs/icons/mail.svg[mail,32] `mail` | Mail on the shoulders of giants: mbsync, notmuch, msmtp; see below
+| image:docs/icons/claude.png[claude,32] `claude` | Claude Code drives Falkon in its own gold « Claude » tab stack (needs `tabstack`); see below
+|===
+
+== Mail
+
+Mail on the shoulders of giants: mbsync, notmuch and msmtp do the heavy lifting, Falkon shows it.
+Three panes at `extension://mail/`: read, write, reply, forward, attachments, folders, spam.
+Invitations: Accept / Maybe / Decline answer the organizer and update the calendar (CalDAV, from Noctalia's config); without CalDAV the answer still goes by mail.
+
+[source,mermaid]
+----
+flowchart LR
+  I[("fa:fa-server IMAP")] <-- mbsync --> M[("fa:fa-folder ~/.local/share/mail")]
+  M -- notmuch --> P["fa:fa-envelope extension://mail"]
+  P -- msmtp --> O["fa:fa-paper-plane SMTP"]
+  P -. invitations .-> K[("fa:fa-calendar CalDAV")]
+  G["fa:fa-bell goimapnotify<br>new mail"] & T["fa:fa-clock every 10 min"] --> Y["mail-sync"] -. "mbsync, notmuch new, notify" .-> M
+----
+
+Needs `isync`, `notmuch`, `msmtp`, `goimapnotify`, `libsecret`, `libnotify`, and the dinit user services:
+
+[source,sh]
+----
+mkdir -p ~/.config/dinit.d && ln -s "$PWD"/dinit/* ~/.config/dinit.d/
+----
+
+Give it your account in Mail's Settings, or run link:bin/mail-setup[`mail-setup`] in a terminal.
+Either way it writes the config (`~/.config/isyncrc`, `notmuch-config`, `msmtp/config`, `goimapnotify/goimapnotify.yaml`), puts the password in the keyring, and starts `goimapnotify` (new mail at once) and `mail-sync` (everything every 10 min).
+`mbsync` copies the server to `~/.local/share/mail`, `notmuch` indexes it, `msmtp` sends, and link:bin/mail-sync[`mail-sync`] fetches, indexes and notifies.
+Other settings (aliases, notifications, the calendar) live in `notmuch-config`. A reply to `name+anything@` goes out from that address.
+
+== Vim
+
+Vim keys in every page, as in qutebrowser and Vimium: the page never sees a key Vim takes, and text fields keep theirs (insert mode, `Esc` leaves it).
+A number repeats a key (`5j`); `?` shows them all; scroll step and speed are in its settings.
+
+[cols="1,3,1,3"]
+|===
+| `j` `k` `h` `l` | scroll | `d` `u` | half a page
+| `gg` `G` | top, bottom | `H` `L` | back, forward
+| `J` `K` | previous, next tab | `x` `X` | close, restore a tab
+| `o` `O` | open, in a new tab | `f` `F` | hint a link, in a new tab
+| `yy` `yf` | copy the URL, a link | `p` `P` | open the clipboard, in a new tab
+| `/` `n` `N` | find, next, previous | `gi` `i` | first text field, insert mode
+| `gm` `gM` | the page, a link in mpv | `za` `zs` | fold a stack, next stack
+|===
+
+== Claude
+
+Claude Code drives Falkon through link:bin/falkon-mcp[`falkon-mcp`], an MCP server (Node, no npm). Register it once:
+
+[source,sh]
+----
+claude mcp add -s user falkon -- ~/bin/falkon-mcp
+----
+
+[source,mermaid]
+----
+flowchart LR
+  C["fa:fa-terminal Claude Code"] <-- stdio --> F["falkon-mcp"]
+  F <-- "DevTools, 127.0.0.1:9222" --> T["fa:fa-window-maximize « Claude » tabs"]
+  F <-- falkon-claude.sock --> P["fa:fa-puzzle-piece claude plugin<br>gold stack, glow, Stop"]
+  F -. port closed .-> R["fa:fa-rotate falkon-claude<br>restarts Falkon"]
+----
+
+* Claude works only in the tabs of a gold « Claude » stack, never in yours.
+* While it acts, its tab and the page's edges glow gold and its cursor shows; « Stop Claude » (or Escape) stops it.
+* Tools: tabs, navigate, read_page (accessibility tree with refs), get_page_text, click, type, hover, drag, scroll, form_input, file_upload, screenshot, javascript, console, network, wait.
+* It needs Falkon's DevTools port, on 127.0.0.1:9222 only. When the port is closed it notifies, waits 5 s and runs link:bin/falkon-claude[`falkon-claude`]: Falkon quits as File → Quit does (the session is saved) and starts again with the port, until you next start it without.
+
+Needs `nodejs`, `curl`, `libnotify`.
+
+== Licence
+
+GPL-3.0-or-later, see link:LICENSE[LICENSE].

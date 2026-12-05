@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Claude
+Comment=Claude Code drives Falkon in its own gold tab stack
+Icon=claude-desktop
+Type=Service
+X-Falkon-Type=Extension/Python
+X-Falkon-Author=扶揺 Fuyō
+X-Falkon-Version=1.0
+X-Falkon-Settings=false

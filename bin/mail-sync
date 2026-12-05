@@ -1,0 +1,45 @@
+#!/bin/sh
+# mail-sync [mbsync channel[:box]]: fetch mail (mbsync), index it (notmuch), notify new inbox mail.
+# mail-sync --loop: the same for all folders every 10 minutes (the mail-sync dinit user service).
+# Run by goimapnotify on new mail. Setting (Falkon mail's, in notmuch's config): mail.notify
+# (false: no notifications).
+# A click on the notification opens Falkon's mail page. Config (not in git): ~/.config/isyncrc,
+# ~/.config/notmuch-config (new.tags=new), ~/.config/goimapnotify/goimapnotify.yaml.
+set -u
+DIR="$HOME/.local/share/mail"
+export NOTMUCH_CONFIG="${NOTMUCH_CONFIG:-$HOME/.config/notmuch-config}" # as in fish config
+
+if [ "${1:-}" = --loop ]; then
+    while :; do
+        "$0"
+        sleep 600 # new inbox mail comes at once through goimapnotify
+    done
+fi
+
+# one sync at a time: goimapnotify and the timer can fire together
+exec 9>"$DIR/.lock"
+flock 9
+
+mbsync -q "${1:-mail}" || exit
+notmuch new --quiet || exit
+
+# notify <title> <body> : click opens the mail page. Runs in the background without the lock
+# (fd 9): notify-send waits until the notification is closed.
+notify() {
+    exec 9>&-
+    [ "$(notify-send -a Mail -i mail-unread -A open=Open -- "$1" "$2")" = open ] && falkon extension://mail/
+}
+
+q='tag:new and folder:INBOX and tag:unread'
+n=$(notmuch count "$q")
+[ "$(notmuch config get mail.notify)" = false ] && n=0
+if [ "$n" -gt 3 ]; then
+    notify "$n new mails" "" &
+elif [ "$n" -gt 0 ]; then
+    notmuch search --format=json --output=summary "$q" |
+        jq -r '.[] | "\(.authors)\t\(.subject)"' |
+        while IFS="$(printf '\t')" read -r from subject; do
+            notify "$from" "$subject" &
+        done
+fi
+notmuch tag -new -- tag:new

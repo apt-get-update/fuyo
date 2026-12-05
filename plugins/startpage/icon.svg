@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<!-- Speed Dial's icon in the extensions list: its glass frame of empty tiles (favicon.svg: the tab icon). -->
+<rect x="2" y="8" width="60" height="48" rx="9" fill="#2a2620" stroke="#b5aea3" stroke-width="3"/>
+<rect x="8.00" y="14.00" width="13.33" height="9.33" rx="2.5" fill="#e8dcc4"/>
+<rect x="25.33" y="14.00" width="13.33" height="9.33" rx="2.5" fill="#e8dcc4"/>
+<rect x="42.66" y="14.00" width="13.33" height="9.33" rx="2.5" fill="#e8dcc4"/>
+<rect x="8.00" y="27.33" width="13.33" height="9.33" rx="2.5" fill="#e8dcc4"/>
+<rect x="25.33" y="27.33" width="13.33" height="9.33" rx="2.5" fill="#e8dcc4"/>
+<rect x="42.66" y="27.33" width="13.33" height="9.33" rx="2.5" fill="#e8dcc4"/>
+<rect x="8.00" y="40.66" width="13.33" height="9.33" rx="2.5" fill="#e8dcc4"/>
+<rect x="25.33" y="40.66" width="13.33" height="9.33" rx="2.5" fill="#e8dcc4"/>
+<rect x="42.66" y="40.66" width="13.33" height="9.33" rx="2.5" fill="#e8dcc4"/>
+</svg>

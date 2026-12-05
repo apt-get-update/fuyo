@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Speed Dial
+Comment=Speed Dial with folders and previews
+Icon=icon.svg
+Type=Service
+X-Falkon-Type=Extension/Python
+X-Falkon-Author=扶揺 Fuyō
+X-Falkon-Version=1.0
+X-Falkon-Settings=true

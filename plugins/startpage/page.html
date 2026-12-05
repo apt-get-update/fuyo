@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark">
+<title>Speed Dial</title>
+<link rel="icon" href="favicon">
+<style>:root { --surface: #1d1a16; --glass: #1d1a16b3; --fg: #e8e2d4; --fg-dim: #b5aea3; --outline: #4a4438; --primary: #d4a94a; }</style>  <!-- without Noctalia -->
+<link rel="stylesheet" href="colors.css">
+<style>
+* { box-sizing: border-box; }
+html { min-height: 100%; background: var(--surface) url("wallpaper") center / cover fixed; }
+body { margin: 0; min-height: 100vh; padding: 6vh 5vw; color: var(--fg);
+       font: 15px/1.4 "Exocet Blizzard OT", sans-serif;  /* the desktop's UI font */
+       user-select: none;  /* the wallpaper comes pre-blurred and darkened */
+       display: flex; flex-direction: column; justify-content: center;
+       opacity: 0; transition: opacity .12s; }
+body.ready { opacity: 1; }
+#bar, #grid { width: 100%; max-width: 104rem; margin-inline: auto; }
+#bar { height: 2rem; margin-bottom: 1.4rem; display: flex; align-items: center; justify-content: center; gap: .6rem;
+       font-size: .8rem; letter-spacing: .15em; text-transform: uppercase; color: var(--primary); }
+#bar .back { color: inherit; text-decoration: none; cursor: pointer; padding: .3rem .8rem; border-radius: 8px; border: 1px solid transparent; }
+#bar .back:hover, #bar .back.drop { border-color: var(--primary); background: var(--glass); }
+#grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 19rem)); justify-content: center;
+        gap: 2.2rem 1.8rem; }
+.tile { display: block; color: var(--fg); text-decoration: none; position: relative; cursor: pointer; }
+.shot { aspect-ratio: 16 / 10; border-radius: 8px; overflow: hidden; background: var(--glass);
+        border: 1px solid var(--outline); display: grid; place-items: center;
+        transition: border-color .15s, transform .15s, box-shadow .15s; }
+.shot > img { width: 100%; height: 100%; object-fit: cover; object-position: top; pointer-events: none; }
+.shot > span { font-size: 2.4rem; color: var(--primary); }
+.folder .shot { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr);
+                gap: 4px; padding: 6px; place-items: stretch; }
+.folder .shot i { border-radius: 4px; background: var(--glass) center top / cover no-repeat; }
+/* a new preview on the way: the old one breathes, a thin ring turns in the corner */
+@keyframes breathe { 50% { opacity: .45; } }
+@keyframes turn { to { transform: rotate(1turn); } }
+.shot.busy > img, .shot i.busy { animation: breathe 1.6s ease-in-out infinite; }
+.shot.busy { position: relative; }
+.shot.busy::after { content: ''; position: absolute; top: .5rem; right: .5rem; width: .9rem; height: .9rem; border-radius: 50%;
+                    border: 2px solid var(--primary); border-right-color: transparent; animation: turn .9s linear infinite; }
+.name { margin-top: .45rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-dim); text-align: center; }
+.fav { width: 16px; height: 16px; margin-right: .45rem; vertical-align: -3px; }
+.folder .name { color: var(--fg); }
+.folder .name small { color: var(--fg-dim); margin-left: .4rem; }
+.tile:hover .shot { border-color: var(--primary); }
+.tile:hover .name { color: var(--fg); }
+.tile.dragging { opacity: .25; }
+.tile.into .shot { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary); transform: scale(1.04); }
+.tile.before::before { content: ''; position: absolute; left: -.8rem; top: 0; width: 3px; height: 62%;
+                       border-radius: 2px; background: var(--primary); }
+.tile.after::after { content: ''; position: absolute; right: -.8rem; top: 0; width: 3px; height: 62%;
+                     border-radius: 2px; background: var(--primary); }
+#ghost { position: fixed; width: 17rem; pointer-events: none; z-index: 20; opacity: .85; transform: rotate(-2deg); }
+#error { color: var(--primary); }
+.empty { grid-column: 1 / -1; text-align: center; color: var(--fg-dim); }
+</style>
+</head>
+<body>
+<div id="bar"></div>
+<div id="grid"></div>
+<div id="error"></div>
+<script type="application/json" id="state">/*STATE*/null</script>
+<!-- Not run by the page: the plugin runs it in Falkon's isolated world, the only one with the
+     web channel to the plugin (window.external.extra.startpage); web pages cannot reach it. -->
+<script type="text/x-startpage" id="code">
+if (location.protocol !== 'extension:' || location.host !== 'startpage' || window.startpage) return;
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const thumb = t => 'thumb?url=' + encodeURIComponent(t.url) + '&v=' + (stamp[t.url] || 0);
+const stamp = {};
+
+const folderOpen = () => { try { return decodeURIComponent((location.hash.match(/^#f=(.*)$/) || [])[1] || ''); } catch (e) { return ''; } };
+
+// Edits go to the plugin through Falkon's web channel and come back as the new state: no reload.
+const STATE = JSON.parse($('#state').textContent);
+let items = STATE.items;
+const showError = e => { $('#error').textContent = e || ''; };
+showError(STATE.error);
+let bridge = null;
+const waiting = [];
+const connect = () => {  // the channel comes up a moment after the page starts
+  bridge = (window.external && window.external.extra && window.external.extra.startpage) || null;
+  if (bridge) waiting.splice(0).forEach(f => f());
+};
+document.addEventListener('_falkon_external_created', connect);
+connect();
+const call = f => bridge ? f() : waiting.push(f);
+const update = json => { const s = JSON.parse(json); items = s.items; showError(s.error); render(); };
+function api(op, args = {}) { call(() => bridge.edit(op, JSON.stringify(args), update)); }
+// the plugin's own menu edits (Falkon's right-click menu) end with this
+window.startpage = {
+  refresh(o = {}) {
+    if (o.hash !== undefined) location.hash = o.hash;
+    call(() => bridge.edit('', '{}', update));
+    if (o.poll) awaitPreview(o.poll);
+  },
+};
+
+function tileHtml(t) {
+  const shot = t.img ? `<img src="${t.img}" alt="" decoding="sync">` : `<span>${esc((t.name || t.url)[0] || '?')}</span>`;
+  return `<a class="tile dial" href="${esc(t.url)}" data-key="u:${esc(t.url)}" draggable="false">
+    <div class="shot${t.busy ? ' busy' : ''}">${shot}</div><div class="name"><img class="fav" src="icon?url=${encodeURIComponent(t.url)}" alt="" onerror="this.remove()">${esc(t.name || t.url)}</div></a>`;
+}
+
+function folderHtml(f) {
+  const minis = f.tiles.slice(0, 9).map(t => `<i${t.busy ? ' class="busy"' : ''}${t.img ? ` style="background-image:url('${t.img}')"` : ''}></i>`).join('');
+  return `<a class="tile folder" href="#f=${encodeURIComponent(f.folder)}" data-key="f:${esc(f.folder)}" draggable="false">
+    <div class="shot${f.tiles.some(t => t.busy) ? ' busy' : ''}">${minis}</div><div class="name">${esc(f.folder)}<small>${f.tiles.length}</small></div></a>`;
+}
+
+function render() {
+  const open = folderOpen();
+  const folder = items.find(i => i.folder === open);
+  if (open && folder) {
+    $('#bar').innerHTML = `<a class="back" href="#" data-key="top">‹ Speed Dial</a><span>/ ${esc(open)}</span>`;
+    $('#grid').innerHTML = folder.tiles.map(tileHtml).join('');
+  } else {
+    $('#bar').innerHTML = '';
+    $('#grid').innerHTML = items.map(i => i.folder !== undefined ? folderHtml(i) : tileHtml(i)).join('')
+      || '<p class="empty">No pages yet: Falkon’s « Add to Speed Dial » puts them here</p>';
+  }
+}
+window.addEventListener('hashchange', render);
+// a dial opened (click, middle click): the plugin takes its preview from the tab once the page is there
+const opening = e => {
+  const t = !e.defaultPrevented && e.button < 2 && e.target.closest('a.tile.dial');
+  if (t && bridge) bridge.edit('opening', JSON.stringify({url: t.getAttribute('href')}), () => {});
+};
+document.addEventListener('click', opening);
+document.addEventListener('auxclick', opening);
+
+// Drag: pointer based, Vivaldi-like. Centre of a tile = into (folder) / group (dial);
+// left or right side = before / after it. « ‹ Speed Dial » = out of the folder.
+let drag = null;
+document.addEventListener('mousedown', e => {
+  const tile = e.target.closest('.tile');
+  if (e.button !== 0 || !tile) return;
+  drag = {tile, x: e.clientX, y: e.clientY, moved: false, target: null};
+  e.preventDefault();
+});
+document.addEventListener('mousemove', e => {
+  if (!drag) return;
+  if (!drag.moved) {
+    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
+    drag.moved = true;
+    const g = drag.tile.cloneNode(true); g.id = 'ghost'; document.body.appendChild(g);
+    drag.tile.classList.add('dragging');
+  }
+  const g = $('#ghost');
+  g.style.left = (e.clientX - 40) + 'px'; g.style.top = (e.clientY - 30) + 'px';
+  clearMarks();
+  const el = document.elementFromPoint(e.clientX, e.clientY);
+  const back = el && el.closest('.back');
+  const over = el && el.closest('.tile');
+  drag.target = null;
+  if (back) { back.classList.add('drop'); drag.target = {mode: 'out'}; return; }
+  if (!over || over === drag.tile) return;
+  const r = over.querySelector('.shot').getBoundingClientRect();
+  const fx = (e.clientX - r.left) / r.width;
+  const draggingFolder = drag.tile.classList.contains('folder');
+  let mode = fx < .3 ? 'before' : fx > .7 ? 'after' : 'into';
+  if (mode === 'into' && (draggingFolder || folderOpen())) mode = fx < .5 ? 'before' : 'after';
+  over.classList.add(mode);
+  drag.target = {mode, over};
+});
+document.addEventListener('mouseup', e => {
+  if (!drag) return;
+  const d = drag; drag = null;
+  clearMarks();
+  const ghost = $('#ghost'); if (ghost) ghost.remove();
+  d.tile.classList.remove('dragging');
+  if (!d.moved) return;  // a plain click: let the link open
+  d.tile.addEventListener('click', ev => ev.preventDefault(), {once: true});
+  drop(d.tile.dataset.key, d.target);
+});
+function clearMarks() {
+  document.querySelectorAll('.into,.before,.after,.drop').forEach(x => x.classList.remove('into', 'before', 'after', 'drop'));
+}
+
+function drop(key, t) {
+  if (!t) return;
+  const open = folderOpen();
+  const url = key.slice(2);
+  if (t.mode === 'out') return api('move', {url, folder: '', before: ''});
+  const target = t.over.dataset.key;
+  let before = target;
+  if (t.mode === 'after') {
+    let next = t.over.nextElementSibling;
+    if (next && next.dataset.key === key) next = next.nextElementSibling;
+    before = next ? next.dataset.key : '';
+  }
+  if (key.startsWith('f:')) return api('movefolder', {name: url, before});
+  if (t.mode === 'into') {
+    return target.startsWith('f:') ? api('move', {url, folder: target.slice(2), before: ''})
+                                   : api('group', {url, target: target.slice(2)});
+  }
+  api('move', {url, folder: open, before});
+}
+
+const findAll = () => items.flatMap(i => i.folder !== undefined ? i.tiles : [i]);
+
+// Falkon renders a missing preview off screen (after « Refresh preview », or a dial with none yet):
+// swap in only that dial's new preview, no page reload
+const awaitPreview = url => {
+  let n = 0;
+  const swap = () => {
+    stamp[url] = Date.now();
+    document.querySelectorAll(`[data-key="u:${CSS.escape(url)}"] .shot`).forEach(shot => {
+      const img = new Image();  // the letter stays until the preview is there
+      img.alt = '';
+      img.onload = () => shot.replaceChildren(img);
+      img.src = thumb({url});
+    });
+    if (++n < 5) setTimeout(swap, 3000);
+  };
+  setTimeout(swap, 2500);
+};
+render();
+findAll().filter(t => !t.img).forEach(t => awaitPreview(t.url));
+// Show the page once its images are decoded (all inline), so it never paints half built
+const show = () => document.body.classList.add('ready');
+window.addEventListener('load', show);
+setTimeout(show, 400);
+</script>
+</body>
+</html>

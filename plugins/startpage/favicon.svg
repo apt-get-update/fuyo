@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<!-- The tab icon: icon.svg with 2x2 tiles, readable at 16 px. The plugin swaps these three colours
+     (surface, fg-dim, primary) for Noctalia's, from colors.css. -->
+<rect x="2" y="8" width="60" height="48" rx="9" fill="#2a2620" stroke="#b5aea3" stroke-width="3"/>
+<rect x="8" y="14" width="22" height="16" rx="3" fill="#e8dcc4"/>
+<rect x="34" y="14" width="22" height="16" rx="3" fill="#e8dcc4"/>
+<rect x="8" y="34" width="22" height="16" rx="3" fill="#e8dcc4"/>
+<rect x="34" y="34" width="22" height="16" rx="3" fill="#e8dcc4"/>
+</svg>

@@ -1,0 +1,644 @@
+#!/usr/bin/env node
+// falkon-mcp: MCP server (stdio, no npm deps) that lets Claude drive Falkon over its DevTools
+// port (127.0.0.1:9222), in the manner of Claude in Chrome. Claude works only in the tabs of the
+// « Claude » tab stack, which the tabstack plugin keeps (ask() below talks to it); the tab glows
+// gold while Claude acts. Port closed: notify, wait 5 s, falkon-claude restarts Falkon with it.
+// Register: claude mcp add -s user falkon -- ~/bin/falkon-mcp
+'use strict';
+const net = require('node:net');
+const path = require('node:path');
+const readline = require('node:readline');
+const { execFile, spawn } = require('node:child_process');
+
+const PORT = '127.0.0.1:9222';
+const SOCK = path.join(process.env.XDG_RUNTIME_DIR || '/tmp', 'falkon-claude.sock');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let current = null;   // the Claude tab used last
+let stopped = false;  // the user pressed Stop between two tool calls: the next one is refused
+let halt = null;      // ends the tool call in progress when the user presses Stop
+const STOPPED = 'The user pressed Stop in Falkon: stop here and ask the user before doing anything more in the browser.';
+let starting = null;  // the restart in progress
+
+// --- the tabstack plugin: one line out, one line back
+function ask(line) {
+  return new Promise((resolve, reject) => {
+    const s = net.createConnection(SOCK);
+    let buf = '';
+    s.setTimeout(10000, () => s.destroy(new Error('the tabstack plugin did not answer')));
+    s.on('connect', () => s.write(line + '\n'));
+    s.on('data', d => {
+      buf += d;
+      if (buf.includes('\n')) { s.end(); resolve(buf.trim()); }
+    });
+    s.on('error', e => reject(new Error(`no tabstack plugin socket (${SOCK}): is Falkon running with it? ${e.message}`)));
+  });
+}
+
+const json = async what => (await fetch(`http://${PORT}/json/${what}`)).json();
+
+async function up() {
+  try { await json('version'); return; } catch {}
+  starting ??= (async () => {
+    spawn('notify-send', ['-a', 'Falkon', '-i', 'falkon', 'Falkon restarts for Claude in 5 s'], { stdio: 'ignore' }).on('error', () => {});
+    await sleep(5000);
+    await new Promise((resolve, reject) => execFile(path.join(__dirname, 'falkon-claude'), (err, out, errOut) =>
+      err ? reject(new Error(errOut.trim() || err.message)) : resolve(out)));
+  })().finally(() => { starting = null; });
+  await starting;
+}
+
+// Falkon shows alert, confirm and prompt as its own dialogs, which wait for the user and freeze
+// the page: in Claude's tabs they answer at once (OK, Cancel, nothing) and tell Claude what they said
+const MARK = '\u2063dialog';
+const DIALOGS = `(() => {
+  const say = (type, message, answer, value) => { console.debug('${'\\u2063'}dialog', type, String(message ?? ''), answer); return value; };
+  window.alert = m => say('alert', m, 'OK');
+  window.confirm = m => say('confirm', m, 'Cancel (Claude cannot press OK: use javascript to change confirm)', false);
+  window.prompt = m => say('prompt', m, 'no answer', null);
+})()`;
+
+// --- DevTools sessions, one per tab
+const sessions = new Map();  // target id -> session
+
+async function session(target) {
+  const old = sessions.get(target.id);
+  if (old && old.ws.readyState === WebSocket.OPEN) return old;
+  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  const s = { id: target.id, ws, seq: 0, pending: new Map(), log: [], net: new Map(), notes: [] };
+  s.send = (method, params = {}) => new Promise((resolve, reject) => {
+    const id = ++s.seq;
+    s.pending.set(id, { resolve, reject, method });
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+  ws.onmessage = ev => {
+    const m = JSON.parse(ev.data);
+    const p = s.pending.get(m.id);
+    if (p) {
+      s.pending.delete(m.id);
+      m.error ? p.reject(new Error(`${p.method}: ${m.error.message}`)) : p.resolve(m.result);
+    } else if (m.method === 'Runtime.bindingCalled' && m.params.name === 'falkonClaudeStop') {
+      if (halt) halt(); else stopped = true;
+    } else if (m.method === 'Runtime.consoleAPICalled' && m.params.args[0]?.value === MARK) {
+      const [, type, message, answer] = m.params.args.map(x => x.value);
+      s.notes.push(`the page asked ${type}(${JSON.stringify(message)}): ${answer}`);
+    } else if (m.method === 'Runtime.consoleAPICalled') {
+      const a = m.params;
+      const at = a.stackTrace?.callFrames[0];
+      s.log.push(`[${a.type}] ${a.args.map(x => x.value ?? x.description ?? x.type).join(' ')}${at ? ` (${at.url}:${at.lineNumber + 1})` : ''}`);
+    } else if (m.method === 'Runtime.exceptionThrown') {
+      const d = m.params.exceptionDetails;
+      s.log.push(`[exception] ${d.exception?.description ?? d.text} (${d.url ?? ''}:${d.lineNumber + 1})`);
+    } else if (m.method === 'Page.javascriptDialogOpening') {  // one DIALOGS missed (beforeunload): Falkon shows it
+      s.notes.push(`a ${m.params.type} dialog waits in Falkon for the user: ${JSON.stringify(m.params.message)}`);
+    } else if (m.method === 'Network.requestWillBeSent') {
+      const { requestId, request, type } = m.params;
+      s.net.set(requestId, { method: request.method, url: request.url, type: type ?? '', status: '…' });
+      if (s.net.size > 500) s.net.delete(s.net.keys().next().value);
+    } else if (m.method === 'Network.responseReceived' || m.method === 'Network.loadingFailed') {
+      const r = s.net.get(m.params.requestId);
+      if (r) r.status = m.params.response?.status ?? `failed ${m.params.errorText ?? ''}`.trim();
+    }
+    if (s.log.length > 500) s.log.splice(0, s.log.length - 500);
+  };
+  ws.onclose = () => {
+    sessions.delete(target.id);
+    for (const p of s.pending.values()) p.reject(new Error('the tab closed'));
+  };
+  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = () => reject(new Error('cannot reach the tab')); });
+  sessions.set(target.id, s);
+  await s.send('Runtime.enable');
+  await s.send('Page.enable');
+  await s.send('Network.enable').catch(() => {});
+  await s.send('Page.addScriptToEvaluateOnNewDocument', { source: DIALOGS }).catch(() => {});
+  await s.send('Runtime.evaluate', { expression: DIALOGS }).catch(() => {});
+  await s.send('Runtime.addBinding', { name: 'falkonClaudeStop' }).catch(() => {});
+  return s;
+}
+
+// the Claude tabs, in bar order: [{id, title, url, webSocketDebuggerUrl}]; no url: not loaded yet
+async function claudeTabs() {
+  const ids = (await ask('list')).split(' ').filter(x => x !== '-');
+  const targets = await json('list');
+  return ids.map(id => targets.find(t => t.id === id) || { id, title: '', url: '' });
+}
+
+// the session of tabId, else of the tab used last, else of a new Claude tab
+async function tab(tabId) {
+  await up();
+  let tabs = await claudeTabs();
+  if (tabId && !tabs.some(t => t.id === tabId)) throw new Error(`${tabId} is not a Claude tab: see tabs`);
+  let id = tabId || (tabs.some(t => t.id === current) ? current : tabs.at(-1)?.id);
+  if (!id) {
+    id = await ask('open about:blank');
+    tabs = await claudeTabs();
+  }
+  const at = tabs.findIndex(t => t.id === id);
+  let target = tabs[at];
+  if (!target?.url) {  // new, or restored and not loaded: Falkon loads it when shown, under a new id
+    await ask('show ' + id);
+    for (let i = 0; i < 40 && !target?.url; i++) {
+      await sleep(250);
+      target = (await claudeTabs())[at];
+    }
+    if (!target?.url) throw new Error(`tab ${id} did not load`);
+  }
+  current = target.id;
+  return session(target);
+}
+
+async function evaluate(s, expression) {
+  const r = await s.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true, replMode: true });
+  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+  return r.result.value;
+}
+
+async function settle(s, ms = 15000) {  // until the page has loaded (a navigation may swap the document)
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    try { if (await evaluate(s, 'document.readyState') === 'complete') return; } catch {}
+    await sleep(200);
+  }
+}
+
+async function where(s) {
+  return evaluate(s, '`${document.title}\\n${location.href}`');
+}
+
+// --- refs: e<backendDOMNodeId>, from read_page
+const nodeOf = ref => {
+  const n = /^e(\d+)$/.exec(ref || '');
+  if (!n) throw new Error(`bad ref ${ref}: take one from read_page`);
+  return +n[1];
+};
+
+async function centre(s, ref) {
+  const backendNodeId = nodeOf(ref);
+  await s.send('DOM.scrollIntoViewIfNeeded', { backendNodeId }).catch(() => {});
+  const { model } = await s.send('DOM.getBoxModel', { backendNodeId })
+    .catch(() => { throw new Error(`${ref} is not on the page now, or not shown: read_page again`); });
+  const q = model.border;
+  return { x: (q[0] + q[2] + q[4] + q[6]) / 4, y: (q[1] + q[3] + q[5] + q[7]) / 4, model };
+}
+
+async function point(s, ref, x, y) {
+  if (ref) return centre(s, ref);
+  if (x === undefined || y === undefined) throw new Error('ref, or x and y, needed');
+  return { x, y };
+}
+
+// form_input: as a person would set it (React and the like listen to input and change)
+const SET_FIELD = `function (value) {
+  const fire = () => { this.dispatchEvent(new Event('input', { bubbles: true })); this.dispatchEvent(new Event('change', { bubbles: true })); };
+  if (this.tagName === 'SELECT') {
+    const want = String(value).toLowerCase();
+    const o = [...this.options].find(o => o.value.toLowerCase() === want) || [...this.options].find(o => o.text.trim().toLowerCase() === want);
+    if (!o) throw new Error('no option ' + value + ': ' + [...this.options].map(o => o.text.trim()).join(', '));
+    this.value = o.value;
+    fire();
+    return 'selected ' + o.text.trim();
+  }
+  if (this.type === 'checkbox' || this.type === 'radio') {
+    const on = value === true || value === 'true' || value === 1;
+    if (this.checked !== on) this.click();
+    return (this.checked ? 'checked' : 'unchecked');
+  }
+  if (this.isContentEditable) { this.focus(); this.textContent = String(value); fire(); return 'set'; }
+  const proto = this.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, 'value').set.call(this, String(value));
+  fire();
+  return 'set to ' + JSON.stringify(this.value);
+}`;
+
+const mouse = (s, type, x, y, extra = {}) => s.send('Input.dispatchMouseEvent', { type, x, y, ...extra });
+
+// keys: "Enter", "ctrl+a", "Tab Tab Enter"
+const KEYS = { Enter: [13, '\r'], Tab: [9, '\t'], Escape: [27], Backspace: [8], Delete: [46], Space: [32, ' '],
+  ArrowUp: [38], ArrowDown: [40], ArrowLeft: [37], ArrowRight: [39], Home: [36], End: [35], PageUp: [33], PageDown: [34] };
+const MODS = { alt: 1, ctrl: 2, control: 2, meta: 4, super: 4, shift: 8 };
+
+async function press(s, combo) {
+  const parts = combo.split('+');
+  let key = parts.pop();
+  const modifiers = parts.reduce((m, p) => m | (MODS[p.toLowerCase()] ?? 0), 0);
+  let vk, text;
+  if (KEYS[key]) [vk, text] = KEYS[key];
+  else if (key.length === 1) { vk = key.toUpperCase().charCodeAt(0); text = key; }
+  else throw new Error(`unknown key ${key}`);
+  if (key === 'Space') key = ' ';
+  const code = key.length === 1 && /[a-z]/i.test(key) ? 'Key' + key.toUpperCase() : key;
+  if (modifiers & 3) text = undefined;  // ctrl/alt: a shortcut, not text
+  const ev = { key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers };
+  const own = key === 'Escape';  // Claude's own Escape must not press Stop
+  if (own) await evaluate(s, 'window.falkonClaudeKeys = true').catch(() => {});
+  await s.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', text, ...ev });
+  await s.send('Input.dispatchKeyEvent', { type: 'keyUp', ...ev });
+  if (own) await evaluate(s, 'window.falkonClaudeKeys = false').catch(() => {});
+}
+
+// the page's text (its main part when it has one), then each frame of the same site
+const TEXT = `(function text(d) {
+  let t = (d.querySelector('main, article, [role=main]') || d.body)?.innerText ?? '';
+  for (const f of d.querySelectorAll('iframe')) {
+    try { if (f.contentDocument?.body) t += '\\n\\n[frame]\\n' + text(f.contentDocument); } catch {}
+  }
+  return t;
+})(document)`;
+
+// --- Claude's cursor: a gold arrow over the page (no pointer events), a ring where it clicks
+const CURSOR = `(x, y, click) => {
+  const gold = '#c69a3f', top = 'position:fixed;z-index:2147483647;pointer-events:none;';
+  let c = document.getElementById('falkon-claude-cursor');
+  if (!c) {
+    c = document.createElement('div');
+    c.id = 'falkon-claude-cursor';
+    c.setAttribute('aria-hidden', 'true');
+    c.style.cssText = top + 'left:0;top:0;transition:left .25s ease-out,top .25s ease-out,opacity .4s;filter:drop-shadow(0 0 3px rgba(198,154,63,.8))';
+    const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), path = document.createElementNS(ns, 'path');
+    for (const [k, v] of [['width', 22], ['height', 22], ['viewBox', '0 0 22 22']]) svg.setAttribute(k, v);
+    for (const [k, v] of [['d', 'M2 2 L2 18 L6.5 13.5 L9.5 20 L12.5 18.7 L9.6 12.4 L16 12.4 Z'], ['fill', gold], ['stroke', '#1a1712'], ['stroke-width', 1.3], ['stroke-linejoin', 'round']]) path.setAttribute(k, v);
+    svg.append(path);
+    c.append(svg);
+    document.documentElement.append(c);
+  }
+  c.style.visibility = 'visible';
+  c.style.opacity = 1;
+  c.style.left = (x - 2) + 'px';
+  c.style.top = (y - 2) + 'px';
+  if (click) {
+    const r = document.createElement('div');
+    r.setAttribute('aria-hidden', 'true');
+    r.style.cssText = top + 'left:' + (x - 12) + 'px;top:' + (y - 12) + 'px;width:24px;height:24px;border:2px solid ' + gold + ';border-radius:50%;box-sizing:border-box;transition:transform .5s,opacity .5s';
+    document.documentElement.append(r);
+    requestAnimationFrame(() => requestAnimationFrame(() => { r.style.transform = 'scale(1.8)'; r.style.opacity = 0; }));
+    setTimeout(() => r.remove(), 700);
+  }
+  clearTimeout(c.fade);
+  c.fade = setTimeout(() => { c.style.opacity = 0; }, 4000);
+}`;
+
+async function cursor(s, x, y, click = false) {  // shown before the real events, so the eye can follow
+  await evaluate(s, `(${CURSOR})(${x}, ${y}, ${click})`).catch(() => {});
+  await sleep(click ? 280 : 250);
+}
+
+// while Claude acts: a thin gold glow inside the page's edges and a Stop button (or Escape);
+// it fades 1.5 s after the last action, so it stays on through a run of them
+const FRAME = `(on) => {
+  let f = document.getElementById('falkon-claude-frame');
+  if (!f) {
+    f = document.createElement('div');
+    f.id = 'falkon-claude-frame';
+    f.setAttribute('aria-hidden', 'true');
+    f.style.cssText = 'position:fixed;inset:0;z-index:2147483646;pointer-events:none;visibility:hidden;opacity:0;transition:opacity .3s;' +
+      'box-shadow:inset 0 0 0 1.5px rgba(198,154,63,.9),inset 0 0 22px rgba(198,154,63,.4)';
+    const b = document.createElement('button');
+    b.textContent = '\\u25a0 Stop Claude \\u00b7 Esc';
+    b.style.cssText = 'position:absolute;left:50%;bottom:16px;transform:translateX(-50%);pointer-events:auto;cursor:pointer;margin:0;' +
+      'font:12px system-ui,sans-serif;letter-spacing:.04em;color:#c69a3f;background:rgba(26,23,18,.88);border:1px solid #c69a3f;border-radius:6px;padding:5px 12px';
+    const stop = () => { if (f.style.visibility === 'visible' && window.falkonClaudeStop) window.falkonClaudeStop(''); };
+    b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); stop(); });
+    addEventListener('keydown', e => { if (e.key === 'Escape' && !window.falkonClaudeKeys) stop(); }, true);
+    f.append(b);
+    document.documentElement.append(f);
+  }
+  clearTimeout(f.hide);
+  if (on) { f.style.visibility = 'visible'; f.style.opacity = 1; }
+  else f.hide = setTimeout(() => { f.style.opacity = 0; f.hide = setTimeout(() => { f.style.visibility = 'hidden'; }, 300); }, 1500);
+}`;
+
+const frame = (s, on) => evaluate(s, `(${FRAME})(${on})`).catch(() => {});
+
+// Claude's marks (cursor, frame) are left out of its screenshots
+const hideCursor = (s, hidden) => evaluate(s, `for (const id of ['falkon-claude-cursor', 'falkon-claude-frame']) {
+  const c = document.getElementById(id); if (c) c.style.display = '${hidden ? 'none' : ''}'; }`).catch(() => {});
+
+// --- the accessibility tree, as an indented outline with refs
+const SKIP = new Set(['generic', 'none', 'presentation', 'LineBreak']);  // shown only with a name
+const LAYOUT = new Set(['LayoutTable', 'LayoutTableRow', 'LayoutTableCell']);  // a table for layout: never
+const ACTIVE = new Set(['button', 'link', 'textbox', 'searchbox', 'combobox', 'checkbox', 'radio', 'switch', 'slider',
+  'spinbutton', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'tab', 'option', 'listbox', 'treeitem', 'textField']);
+const PROPS = ['level', 'checked', 'pressed', 'selected', 'expanded', 'disabled', 'required', 'invalid', 'url'];
+
+async function outline(s, filter, ref, depthMax = Infinity, maxChars = 50000) {
+  await s.send('Accessibility.enable').catch(() => {});
+  // the page, then each frame of the same site (another site's frame lives in another process)
+  const trees = [(await s.send('Accessibility.getFullAXTree')).nodes];
+  const frames = new Map();  // iframe element -> its frame's nodes
+  const kids = t => (t.childFrames ?? []).flatMap(c => [c.frame.id, ...kids(c)]);
+  for (const frameId of kids((await s.send('Page.getFrameTree')).frameTree)) {
+    try {
+      const { backendNodeId } = await s.send('DOM.getFrameOwner', { frameId });
+      const { nodes } = await s.send('Accessibility.getFullAXTree', { frameId });
+      frames.set(backendNodeId, nodes);
+      trees.push(nodes);
+    } catch {}
+  }
+  const maps = new Map(trees.map(t => [t, new Map(t.map(n => [n.nodeId, n]))]));
+  const lines = [];
+  const walk = (n, depth, parentName, byId) => {
+    const role = n.role?.value ?? '';
+    const name = (n.name?.value ?? '').replace(/\s+/g, ' ').trim();
+    let shown = false;
+    if (role === 'InlineTextBox' || depth > depthMax) return;  // line boxes: StaticText says it already
+    if (!n.ignored && role === 'StaticText') {
+      if (filter !== 'interactive' && name && name !== parentName) lines.push(`${'  '.repeat(depth)}- text: ${name.slice(0, 300)}`);
+    } else if (!n.ignored && !LAYOUT.has(role) && !(SKIP.has(role) && !name) && (filter !== 'interactive' || ACTIVE.has(role))) {
+      let line = `${'  '.repeat(depth)}- ${role}${name ? ` "${name.slice(0, 200)}"` : ''}`;
+      if (n.backendDOMNodeId && role !== 'RootWebArea') line += ` [ref=e${n.backendDOMNodeId}]`;
+      const value = n.value?.value;
+      if (value !== undefined && value !== '' && value !== name) line += ` value="${String(value).slice(0, 200)}"`;
+      for (const p of n.properties ?? []) {
+        const v = p.value?.value;
+        if (PROPS.includes(p.name) && v !== undefined && v !== false && v !== 'false' && !(p.name === 'url' && role === 'RootWebArea')) line += ` ${p.name}=${v}`;
+      }
+      lines.push(line);
+      shown = true;
+    }
+    for (const c of n.childIds ?? []) {
+      const child = byId.get(c);
+      if (child) walk(child, depth + (shown && filter !== 'interactive' ? 1 : 0), shown ? name : parentName, byId);
+    }
+    const sub = frames.get(n.backendDOMNodeId);
+    const top = sub?.find(x => !x.parentId);
+    if (top) walk(top, depth + (filter !== 'interactive' ? 1 : 0), '', maps.get(sub));
+  };
+  const tree = ref ? trees.find(t => t.some(n => n.backendDOMNodeId === nodeOf(ref))) : trees[0];
+  const root = ref ? tree?.find(n => n.backendDOMNodeId === nodeOf(ref)) : tree.find(n => !n.parentId);
+  if (!root) throw new Error(`no ${ref} on this page now: read the page again`);
+  walk(root, 0, '', maps.get(tree));
+  let text = lines.join('\n');
+  if (text.length > maxChars) text = text.slice(0, text.lastIndexOf('\n', maxChars)) + `\n… cut at ${maxChars} of ${text.length} characters: use filter "interactive", depth, a ref or max_chars`;
+  return text || '(nothing)';
+}
+
+// --- the tools
+const tabIdProp = { tabId: { type: 'string', description: 'A Claude tab id (from tabs); default: the tab used last, or a new one' } };
+const refProp = { ref: { type: 'string', description: 'Element ref from read_page, e.g. "e42"' } };
+const TOOLS = {
+  tabs: {
+    description: 'List, open, show or close the tabs of the « Claude » tab stack in Falkon. Claude works only in these tabs, never in the user\'s own. Call it first to see what is open.',
+    schema: { action: { type: 'string', enum: ['list', 'new', 'show', 'close'], description: 'list (default); new: open a tab (url); show: bring a tab to the front for the user; close' },
+      url: { type: 'string' }, ...tabIdProp },
+    async run({ action = 'list', url, tabId }) {
+      await up();
+      if (action === 'new') current = await ask('open ' + (url || 'about:blank'));
+      else if (action === 'show' || action === 'close') {
+        if (!tabId) throw new Error('tabId needed');
+        const r = await ask(`${action} ${tabId}`);
+        if (r !== 'ok') throw new Error(r);
+        if (action === 'show') current = tabId;
+      }
+      if (action === 'new') await sleep(500);
+      const tabs = await claudeTabs();
+      return tabs.length ? tabs.map(t => `${t.id}${t.id === current ? ' (current)' : ''}  ${t.url ? `${t.title}  ${t.url}` : '(not loaded: it loads when used)'}`).join('\n') : 'No Claude tab: navigate or tabs new opens one.';
+    },
+  },
+  navigate: {
+    description: 'Go to a URL in a Claude tab and wait for it to load; "back" and "forward" move in its history.',
+    schema: { url: { type: 'string' }, ...tabIdProp }, required: ['url'],
+    async run({ url, tabId }, s) {
+      if (url === 'back' || url === 'forward') await evaluate(s, `history.${url}()`);
+      else {
+        if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) url = 'https://' + url;
+        const r = await s.send('Page.navigate', { url });
+        if (r.errorText) throw new Error(`${url}: ${r.errorText}`);
+      }
+      await sleep(200);
+      await settle(s);
+      return where(s);
+    },
+  },
+  read_page: {
+    description: 'The page\'s accessibility tree (frames of the same site too) as an outline: role, "name", [ref=eN] to click or type into, and states. filter "interactive" keeps only controls and links (shorter). ref: only that element\'s subtree; depth: how many levels; max_chars: default 50000.',
+    schema: { filter: { type: 'string', enum: ['all', 'interactive'] }, ...refProp, depth: { type: 'number' }, max_chars: { type: 'number' }, ...tabIdProp },
+    async run({ filter = 'all', ref, depth, max_chars }, s) {
+      return `${await where(s)}\n\n${await outline(s, filter, ref, depth ?? Infinity, max_chars ?? 50000)}`;
+    },
+  },
+  get_page_text: {
+    description: 'The visible text of the page (its main/article part when it has one), without markup.',
+    schema: { ...tabIdProp },
+    async run(_, s) {
+      const text = await evaluate(s, TEXT);
+      return `${await where(s)}\n\n${text.length > 50000 ? text.slice(0, 50000) + '\n… cut at 50000 characters' : text}`;
+    },
+  },
+  click: {
+    description: 'Click an element (ref from read_page) or a point (x, y in CSS pixels of a screenshot) with real mouse events. count 2: double click, 3: triple (selects a paragraph).',
+    schema: { ...refProp, x: { type: 'number' }, y: { type: 'number' }, button: { type: 'string', enum: ['left', 'right', 'middle'] },
+      count: { type: 'number' }, ...tabIdProp },
+    async run({ ref, x, y, button = 'left', count = 1 }, s) {
+      ({ x, y } = await point(s, ref, x, y));
+      await cursor(s, x, y, true);
+      await mouse(s, 'mouseMoved', x, y);
+      for (let n = 1; n <= Math.min(Math.max(count, 1), 3); n++) {
+        await mouse(s, 'mousePressed', x, y, { button, clickCount: n, buttons: 1 });
+        await mouse(s, 'mouseReleased', x, y, { button, clickCount: n });
+      }
+      await sleep(300);
+      await settle(s, 5000);
+      return `clicked ${ref ?? ''} at ${Math.round(x)},${Math.round(y)}\n${await where(s)}`;
+    },
+  },
+  type: {
+    description: 'Type with real key events: focus ref (clear: empty it first), insert text, then press keys, e.g. "Enter", "ctrl+a", "Tab Tab Enter".',
+    schema: { text: { type: 'string' }, ...refProp, clear: { type: 'boolean' }, keys: { type: 'string' }, ...tabIdProp },
+    async run({ text, ref, clear, keys }, s) {
+      if (ref) {
+        const { x, y } = await centre(s, ref);
+        await cursor(s, x, y);
+        await s.send('DOM.focus', { backendNodeId: nodeOf(ref) });
+      }
+      if (clear) { await press(s, 'ctrl+a'); await press(s, 'Delete'); }
+      if (text) await s.send('Input.insertText', { text });
+      for (const k of (keys || '').split(/\s+/).filter(Boolean)) await press(s, k);
+      if (keys) { await sleep(300); await settle(s, 5000); }
+      return `typed${text ? ` ${JSON.stringify(text.slice(0, 80))}` : ''}${keys ? ` keys ${keys}` : ''}\n${await where(s)}`;
+    },
+  },
+  hover: {
+    description: 'Move the mouse over an element (ref) or a point, e.g. to open a menu that shows on hover.',
+    schema: { ...refProp, x: { type: 'number' }, y: { type: 'number' }, ...tabIdProp },
+    async run({ ref, x, y }, s) {
+      ({ x, y } = await point(s, ref, x, y));
+      await cursor(s, x, y);
+      await mouse(s, 'mouseMoved', x, y);
+      await sleep(300);
+      return `over ${ref ?? ''} at ${Math.round(x)},${Math.round(y)}`;
+    },
+  },
+  drag: {
+    description: 'Drag with the left button held: from ref (or x, y) to to_ref (or to_x, to_y), e.g. a slider or a card.',
+    schema: { ...refProp, x: { type: 'number' }, y: { type: 'number' }, to_ref: { type: 'string' }, to_x: { type: 'number' }, to_y: { type: 'number' }, ...tabIdProp },
+    async run({ ref, x, y, to_ref, to_x, to_y }, s) {
+      const a = await point(s, ref, x, y);
+      const b = await point(s, to_ref, to_x, to_y);
+      await cursor(s, a.x, a.y);
+      await mouse(s, 'mouseMoved', a.x, a.y);
+      await mouse(s, 'mousePressed', a.x, a.y, { button: 'left', clickCount: 1, buttons: 1 });
+      for (let i = 1; i <= 10; i++) {
+        const px = a.x + (b.x - a.x) * i / 10, py = a.y + (b.y - a.y) * i / 10;
+        await mouse(s, 'mouseMoved', px, py, { button: 'left', buttons: 1 });
+        if (i % 3 === 0) await cursor(s, px, py);
+      }
+      await cursor(s, b.x, b.y);
+      await mouse(s, 'mouseReleased', b.x, b.y, { button: 'left', clickCount: 1 });
+      await sleep(300);
+      return `dragged from ${Math.round(a.x)},${Math.round(a.y)} to ${Math.round(b.x)},${Math.round(b.y)}`;
+    },
+  },
+  wait: {
+    description: 'Wait a few seconds (at most 30) for the page to change, then report where it is.',
+    schema: { seconds: { type: 'number' }, ...tabIdProp }, required: ['seconds'],
+    async run({ seconds }, s) {
+      await sleep(Math.min(Math.max(seconds, 0), 30) * 1000);
+      return where(s);
+    },
+  },
+  form_input: {
+    description: 'Set a form element (ref) at once: a select by option value or text, a checkbox or radio by true/false, a field by text. Fires input and change as a person would.',
+    schema: { ...refProp, value: { type: ['string', 'boolean', 'number'] }, ...tabIdProp }, required: ['ref', 'value'],
+    async run({ ref, value }, s) {
+      const { object } = await s.send('DOM.resolveNode', { backendNodeId: nodeOf(ref) });
+      const r = await s.send('Runtime.callFunctionOn', { objectId: object.objectId, returnByValue: true, arguments: [{ value }],
+        functionDeclaration: SET_FIELD });
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+      return `${ref}: ${r.result.value}`;
+    },
+  },
+  file_upload: {
+    description: 'Put local files (absolute paths) in a file input (ref), without its file dialog.',
+    schema: { ...refProp, paths: { type: 'array', items: { type: 'string' } }, ...tabIdProp }, required: ['ref', 'paths'],
+    async run({ ref, paths }, s) {
+      await s.send('DOM.setFileInputFiles', { files: paths, backendNodeId: nodeOf(ref) });
+      return `${ref}: ${paths.length} file(s) set`;
+    },
+  },
+  network: {
+    description: 'The tab\'s network requests since Claude first used it (method, status, type, URL). pattern: a regexp filter on them; clear: empty the list after reading.',
+    schema: { pattern: { type: 'string' }, clear: { type: 'boolean' }, ...tabIdProp },
+    async run({ pattern, clear }, s) {
+      const re = pattern ? new RegExp(pattern, 'i') : null;
+      const out = [...s.net.values()].map(r => `${r.method} ${r.status} ${r.type} ${r.url.slice(0, 300)}`).filter(l => !re || re.test(l));
+      if (clear) s.net.clear();
+      return out.slice(-200).join('\n') || '(no requests)';
+    },
+  },
+  scroll: {
+    description: 'Scroll with the mouse wheel, over ref or the middle of the page.',
+    schema: { direction: { type: 'string', enum: ['up', 'down', 'left', 'right'] }, amount: { type: 'number', description: 'wheel notches, default 5' }, ...refProp, ...tabIdProp },
+    required: ['direction'],
+    async run({ direction, amount = 5, ref }, s) {
+      const { x, y } = ref ? await centre(s, ref) : await evaluate(s, '({x: innerWidth / 2, y: innerHeight / 2})');
+      await cursor(s, x, y);
+      const d = 100 * amount;
+      await mouse(s, 'mouseWheel', x, y, { deltaX: { left: -d, right: d }[direction] ?? 0, deltaY: { up: -d, down: d }[direction] ?? 0 });
+      await sleep(300);
+      return `scrolled ${direction}, now at ${await evaluate(s, '`${Math.round(scrollX)},${Math.round(scrollY)} of ${document.documentElement.scrollWidth}x${document.documentElement.scrollHeight}`')}`;
+    },
+  },
+  screenshot: {
+    description: 'A picture of the tab\'s viewport, or of one element (ref), or of a region [x0, y0, x1, y1] of the viewport at twice the size (to read small text). Coordinates in a full picture are the CSS pixels click takes. A hidden tab comes to the front first (a hidden page is not painted).',
+    schema: { ...refProp, region: { type: 'array', items: { type: 'number' }, minItems: 4, maxItems: 4 }, ...tabIdProp },
+    async run({ ref, region }, s) {
+      if (await evaluate(s, 'document.visibilityState') === 'hidden') {
+        await ask('show ' + s.id);
+        await sleep(400);
+      }
+      let clip;
+      if (ref) {
+        const { model } = await centre(s, ref);
+        const q = model.border;
+        clip = { x: Math.min(q[0], q[6]), y: Math.min(q[1], q[3]), width: model.width, height: model.height, scale: 1 };
+      } else if (region) {
+        const [x0, y0, x1, y1] = region;
+        clip = { x: Math.min(x0, x1), y: Math.min(y0, y1), width: Math.abs(x1 - x0), height: Math.abs(y1 - y0), scale: 2 };
+      }
+      if (clip) {  // the clip is in page coordinates, the box and the region in the viewport's
+        const { cssVisualViewport: v } = await s.send('Page.getLayoutMetrics');
+        clip.x += v.pageX;
+        clip.y += v.pageY;
+      }
+      await hideCursor(s, true);  // the picture shows the page, not Claude's cursor
+      const shot = s.send('Page.captureScreenshot', { format: 'jpeg', quality: 80, ...(clip && { clip }) });
+      const late = sleep(8000).then(() => { throw new Error('no picture: Falkon did not paint the tab (its window minimised?)'); });
+      const { data } = await Promise.race([shot, late]).finally(() => hideCursor(s, false));
+      return [{ type: 'image', data, mimeType: 'image/jpeg' }];
+    },
+  },
+  javascript: {
+    description: 'Run JavaScript in the page and return the value of its last expression (awaited, as JSON).',
+    schema: { code: { type: 'string' }, ...tabIdProp }, required: ['code'],
+    async run({ code }, s) {
+      const v = await evaluate(s, code);
+      const text = v === undefined ? 'undefined' : JSON.stringify(v, null, 1);
+      return text.length > 30000 ? text.slice(0, 30000) + '\n… cut at 30000 characters' : text;
+    },
+  },
+  console: {
+    description: 'Console messages and uncaught errors of the tab since Claude first used it. pattern: a regexp filter; clear: empty the list after reading.',
+    schema: { pattern: { type: 'string' }, clear: { type: 'boolean' }, ...tabIdProp },
+    async run({ pattern, clear }, s) {
+      const re = pattern ? new RegExp(pattern, 'i') : null;
+      const out = s.log.filter(l => !re || re.test(l));
+      if (clear) s.log.length = 0;
+      return out.join('\n') || '(no messages)';
+    },
+  },
+};
+
+async function call(name, args = {}) {
+  const tool = TOOLS[name];
+  if (!tool) throw new Error(`unknown tool ${name}`);
+  if (name === 'tabs') return tool.run(args);
+  if (stopped) {
+    stopped = false;
+    throw new Error(STOPPED);
+  }
+  const s = await tab(args.tabId);
+  await ask(`busy ${s.id} 1`).catch(() => {});
+  await frame(s, true);
+  try {
+    const r = await Promise.race([tool.run(args, s), new Promise((_, reject) => { halt = () => reject(new Error(STOPPED)); })]);
+    const notes = s.notes.splice(0);
+    return notes.length && typeof r === 'string' ? `${r}\n\n(${notes.join('; ')})` : r;
+  } finally {
+    halt = null;
+    await frame(s, true);  // again: a navigation brought a new page
+    await frame(s, false);
+    await ask(`busy ${s.id} 0`).catch(() => {});
+  }
+}
+
+// --- MCP over stdio: one JSON-RPC message per line
+const reply = (id, result, error) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, ...(error ? { error } : { result }) }) + '\n');
+
+async function handle(m) {
+  const { id, method, params } = m;
+  if (id === undefined) return;  // a notification
+  if (method === 'initialize') {
+    return reply(id, { protocolVersion: params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} },
+      serverInfo: { name: 'falkon', version: '1.0' },
+      instructions: 'Drives the user\'s Falkon browser (logged in as the user). Work only in the Claude tabs: tabs lists them, navigate opens one when there is none. read_page gives refs for click and type.' });
+  }
+  if (method === 'ping') return reply(id, {});
+  if (method === 'tools/list') {
+    return reply(id, { tools: Object.entries(TOOLS).map(([name, t]) => ({ name, description: t.description,
+      inputSchema: { type: 'object', properties: t.schema, ...(t.required && { required: t.required }) } })) });
+  }
+  if (method === 'tools/call') {
+    try {
+      const r = await call(params.name, params.arguments);
+      return reply(id, { content: typeof r === 'string' ? [{ type: 'text', text: r }] : r });
+    } catch (e) {
+      return reply(id, { content: [{ type: 'text', text: String(e.message || e) }], isError: true });
+    }
+  }
+  reply(id, undefined, { code: -32601, message: `unknown method ${method}` });
+}
+
+readline.createInterface({ input: process.stdin }).on('line', line => {
+  let m;
+  try { m = JSON.parse(line); } catch { return; }
+  handle(m).catch(e => m.id !== undefined && reply(m.id, undefined, { code: -32603, message: String(e.message || e) }));
+});

@@ -1,0 +1,6 @@
+# Watches the inbox (IMAP IDLE) and runs mail-sync as soon as mail arrives.
+# Config (not in git): ~/.config/goimapnotify/goimapnotify.yaml. Enable: dinitctl --user enable goimapnotify
+type            = process
+command         = /usr/bin/goimapnotify
+smooth-recovery = true
+log-type        = buffer

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Tab stacks
+Comment=Stack tabs under one coloured outline
+Icon=view-group
+Type=Service
+X-Falkon-Type=Extension/Python
+X-Falkon-Author=扶揺 Fuyō
+X-Falkon-Version=1.0
+X-Falkon-Settings=true
