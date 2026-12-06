@@ -9,7 +9,7 @@ from PySide6.QtCore import QSettings, QUrl, QUrlQuery
 from PySide6.QtWebEngineCore import QWebEngineUrlRequestInfo
 from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QFormLayout, QLineEdit
 
-CONF = {'instance': 'https://yewtu.be'}
+CONF = {'instance': 'https://yewtu.be'}  # a public instance: set your own in its settings
 
 
 def full(url):

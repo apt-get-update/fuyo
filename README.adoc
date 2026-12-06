@@ -14,7 +14,8 @@ The last reason to keep the songbird's cage is gone.
 Far below, the fox cub (Firefox) still chases its own burning tail, and the hamster (Chrome) still runs its shiny wheel for its keepers in Mountain View.
 Neither ever left the burrow. They were never contenders.
 
-https://www.falkon.org[Falkon] is KDE's browser; 扶揺 Fuyō is seven small Python plugins that give it wings.
+https://www.falkon.org[Falkon] is KDE's browser; 扶揺 Fuyō is seven small Python plugins that give it wings on the desktop, and a port of Falkon to Sailfish OS.
+Seven, as the 七福神 (Shichifukujin), the Seven Lucky Gods who sail the 宝船 treasure ship in on New Year's night: each brings one gift, and together they carry the fortune home.
 扶揺 (fuyō) is the whirlwind that carries the great bird Peng ninety thousand li up (Chuang Tzu, chapter 1).
 
 image:docs/shots/mail.png[Mail,420] image:docs/shots/speeddial.png[Speed Dial,420]
@@ -38,6 +39,21 @@ Tick the extensions once in Preferences → Extensions; each one has its setting
 image::docs/shots/extensions.png[Preferences → Extensions,480]
 
 Or take them one by one from store.kde.org: link:store.sh[`./store.sh`] makes one zip per extension in `dist/` for it.
+
+== ⛵ Sailfish OS
+
+When the sea stirs, says Chuang Tzu, the great bird sets out for the Southern Darkness.
+The falcon flew past the last coast that Mountain View and Cupertino rule, found a small boat (a _jolla_, in Finnish) with a sailfish leaping at its bow, and built its nest on the mast.
+
+Falkon's own code, carried whole, in a Silica browser on QtWebEngine 6.8 (Chum testing), in link:sailfish/[`sailfish/`]: the address over the page on glass, tabs as the home screen's covers, the site's colour on the bar, the Speed Dial as the sites' icons (with your desktop's folders).
+
+image::docs/shots/sailfish.png[Fuyō on Sailfish OS,300]
+
+[source,sh]
+----
+make phone-install PHONE=jolla   # build and install it (sailfish/build.sh: Ryūgin's sysroot)
+make phone-dials PHONE=jolla     # the desktop's Speed Dial, folders too, to the phone
+----
 
 == Extensions
 

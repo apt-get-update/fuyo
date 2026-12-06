@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Fuyō
+Comment=Web browser, after KDE's Falkon
+Icon=fuyo
+Exec=/usr/bin/fuyo %U
+MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
+X-Nemo-Application-Type=no-invoker
+X-Nemo-Single-Instance=no
+X-Maemo-Service=dragon.fuyo
+X-Maemo-Object-Path=/
+X-Maemo-Method=dragon.fuyo.openUrl
+
+[X-Sailjail]
+OrganizationName=dragon
+ApplicationName=fuyo
+Permissions=Internet;Audio;WebView;Downloads;Sharing;Notifications;Location;Camera;Microphone;UserDirs;MediaIndexing;RemovableMedia
