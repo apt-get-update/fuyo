@@ -50,8 +50,10 @@ WebEngineView {
     visible: seen || _behind
     z: seen ? 1 : 0
     // CSS width 412 px whichever way the phone faces, as an Android phone: Keel gives Qt a
-    // pixel ratio of 1, so the page is zoomed instead.
+    // pixel ratio of 1, so the page is zoomed instead; times the system's text size (Settings >
+    // Display > Text size: Silica's font sizes over their base ones).
     zoomFactor: Math.min(Screen.width, Screen.height) / 412 * (site.zoom || store.settings.zoom) / 100 // qmllint disable unqualified
+                * (Theme.fontSizeMediumBase > 0 ? Theme.fontSizeMedium / Theme.fontSizeMediumBase : 1)
     lifecycleState: seen || _behind ? WebEngineView.LifecycleState.Active
                   : recommendedState === WebEngineView.LifecycleState.Discarded && (shown || !_resting) ? WebEngineView.LifecycleState.Frozen
                   : recommendedState
@@ -92,6 +94,20 @@ WebEngineView {
     onUrlChanged: {
         started = true
         if (index < app.tabs.count) app.tabs.setProperty(index, "url", url.toString())
+        // Another site: its colour at once (the one it had last, else its icon's, fetched now),
+        // until its own icon or theme-color comes.
+        var h = url.toString().replace(/^\w+:\/\/(www\.)?/, "").replace(/[\/:?#].*$/, "")
+        if (h === _host) return
+        _host = h
+        _fav = store.siteColour(h) // qmllint disable unqualified
+        _meta = ""
+        _own = false
+        paint()
+        store.fetchSiteColour(url.toString()) // qmllint disable unqualified
+    }
+    Connections {
+        target: store // qmllint disable unqualified
+        function onSiteColourFound(host, colour) { if (host === web._host && !web._own) { web._fav = colour; web.paint() } }
     }
     onTitleChanged: if (index < app.tabs.count) app.tabs.setProperty(index, "title", title)
     // Its icon for the tabs page (a hidden page drops it again once in).
@@ -112,7 +128,7 @@ WebEngineView {
                       + " var all = document.querySelectorAll('meta[name=\"theme-color\"]');"
                       + " for (var i = 0; i < all.length; i++) { var m = all[i].media;"
                       + "   if (!m || matchMedia(m).matches) return all[i].content; } return ''; })()",
-                      function (c) { web._meta = c || ""; web.paint() })
+                      function (c) { web._meta = c || ""; if (c) web._own = true; web.paint() })
         // Falkon's Scripts::getOpenSearchLinks(): the page's search engines, for the menu.
         runJavaScript("(function () { var out = []; var links = document.getElementsByTagName('link');"
                       + " for (var i = 0; i < links.length; ++i) { var e = links[i];"
@@ -127,8 +143,11 @@ WebEngineView {
     // (white, black) gives none, as Ryūgin drops its grey covers.
     property string _fav
     property string _meta
+    property string _host // the site's, for its kept colour
+    property bool _own    // its own icon came: the kept or fetched colour gives way
     function paint() {
         var c = _fav || _meta
+        if (c !== "" && _own) store.keepSiteColour(_host, c) // qmllint disable unqualified
         if (c !== "") {
             c = Qt.lighter(c, 1.0)
             c = c.hslSaturation < 0.12 ? "" : Qt.hsla(Math.max(c.hslHue, 0), Math.min(c.hslSaturation, 0.75), 0.38, 1)
@@ -140,9 +159,10 @@ WebEngineView {
         width: 16; height: 16
         sourceSize: Qt.size(16, 16)
         source: web.icon
-        onSourceChanged: web._fav = ""
         onStatusChanged: if (status === Image.Ready) grabToImage(function (r) {
-            web._fav = store.dominant(r.image) // qmllint disable unqualified
+            var c = store.dominant(r.image) // qmllint disable unqualified
+            web._own = true
+            web._fav = c
             web.paint()
         })
     }
@@ -161,8 +181,8 @@ WebEngineView {
     function dialOf(u) {
         var key = function (a) { return a.replace(/^\w+:\/\/(www\.)?/, "").replace(/\/$/, "") }
         var k = key(u)
-        var d = store.dials.find(function (x) { return key(x.url) === k }) // qmllint disable unqualified
-        return d ? d.url : ""
+        var d = store.dialUrls.find(function (x) { return key(x) === k }) // qmllint disable unqualified
+        return d || ""
     }
     function keepIcon() {
         var u = dialOf(url.toString())

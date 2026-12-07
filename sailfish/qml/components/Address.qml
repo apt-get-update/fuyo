@@ -42,8 +42,15 @@ Item {
         if (!opened) return
         opened = false
         field.focus = false
+        Qt.inputMethod.hide() // the keyboard goes with it
         local = []
         suggested = []
+    }
+    // A swipe up on the field or the glass takes the panel along: past half a row it closes,
+    // else it goes back.
+    function swiped() {
+        if (box.y < ceiling - Theme.itemSizeSmall / 2) close()
+        box.y = Qt.binding(function () { return panel.opened ? panel.ceiling : -box.height })
     }
     function enter(t) {
         var nt = newTab
@@ -108,9 +115,21 @@ Item {
         height: Math.min(field.y + field.height + (panel.typing ? list.contentHeight : panel._dials && store.dials.length > 0 ? dialView.contentHeight : 0), // qmllint disable unqualified
                          panel.height - panel.ceiling)
         y: panel.opened ? panel.ceiling : -height
-        Behavior on y { NumberAnimation { duration: 180; easing.type: Easing.InOutQuad } }
-        Glass { source: panel.under }
+        Behavior on y { enabled: !swipe.active; NumberAnimation { duration: 180; easing.type: Easing.InOutQuad } }
+        Glass { source: panel.under; contrast: -0.5 } // legible over a busy page, still glass
         MouseArea { anchors.fill: parent } // a tap on the panel stays there
+        // A swipe up anywhere on it takes it along (swiped()); a handler, so it sees the touch the
+        // field and the rows take, and takes it over once the finger moves. A list longer than
+        // the panel scrolls instead, and closes it pulled past its end.
+        DragHandler {
+            id: swipe
+            target: null
+            xAxis.enabled: false
+            enabled: panel.opened && dials.lifted < 0 && !(list.visible && list.contentHeight > list.height)
+                     && !(dialView.visible && dialView.contentHeight > dialView.height)
+            onActiveTranslationChanged: if (active) box.y = panel.ceiling + Math.min(0, activeTranslation.y)
+            onActiveChanged: if (!active) panel.swiped()
+        }
 
         SilicaListView {
             id: list
@@ -119,6 +138,7 @@ Item {
             clip: true
             currentIndex: -1
             model: rows
+            onDragEnded: if (verticalOvershoot > Theme.itemSizeSmall / 2) panel.close() // pulled up past its end
             delegate: BackgroundItem {
                 width: list.width
                 height: model.suggestion ? Theme.itemSizeSmall : Theme.itemSizeMedium
@@ -167,6 +187,7 @@ Item {
             visible: panel._dials && store.dials.length > 0 // qmllint disable unqualified
             clip: true
             contentHeight: dials.height + 2 * Theme.paddingLarge
+            onDragEnded: if (verticalOvershoot > Theme.itemSizeSmall / 2) panel.close() // pulled up past its end
             SpeedDial {
                 id: dials
                 x: Theme.horizontalPageMargin
@@ -183,7 +204,6 @@ Item {
             y: Theme.paddingLarge // air above the field, under the screen's top
             width: parent.width
             placeholderText: qsTr("Search or address")
-            label: store.searchUrl.replace(/^https?:\/\//, "").replace(/\/.*$/, "") // qmllint disable unqualified
             inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
             EnterKey.iconSource: "image://theme/icon-m-enter-accept"
             EnterKey.onClicked: panel.enter(text)

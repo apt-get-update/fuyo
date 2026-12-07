@@ -2,6 +2,8 @@
 #include "gm_manager.h"
 #include "bookmarkitem.h"
 #include "bookmarks.h"
+#include "htmlexporter.h"
+#include "htmlimporter.h"
 #include "autofill.h"
 #include "autofilljsobject.h"
 #include "history.h"
@@ -18,6 +20,7 @@
 #include <QCryptographicHash>
 #include <QDBusConnection>
 #include <QDBusMessage>
+#include <QDate>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -31,9 +34,11 @@
 #include <QNetworkReply>
 #include <QTimer>
 #include <QQmlWebChannel>
+#include <QSet>
 #include <QSettings>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QSqlRecord>
 #include <QUrl>
 #include <QUrlQuery>
 #include <QStandardPaths>
@@ -58,6 +63,27 @@ static QString mobileAgent(const QString &engine)
 }
 
 // Falkon's preferences, those that fit a phone, and their defaults (Falkon's where it has one).
+static const QString REDIRECTS = "youtube.com youtu.be youtube-nocookie.com = %1";
+
+// The redirects' lines as host -> site ("tube.example.org" works too).
+static QHash<QString, QString> redirects(const QString &text)
+{
+    QHash<QString, QString> rules;
+    for (const QString &line : text.split('\n')) {
+        const int eq = line.indexOf('=');
+        QString site = line.mid(eq + 1).trimmed();
+        if (eq < 0 || site.isEmpty() || line.trimmed().startsWith('#'))
+            continue;
+        if (!site.contains("://"))
+            site = "https://" + site;
+        while (site.endsWith('/'))
+            site.chop(1);
+        for (const QString &host : line.left(eq).toLower().split(' ', Qt::SkipEmptyParts))
+            rules[host] = site;
+    }
+    return rules;
+}
+
 static QVariantMap defaults()
 {
     const auto list = [](const char *title, const char *url) {
@@ -67,7 +93,7 @@ static QVariantMap defaults()
         // Start: the last session's tabs ("session"), else the Speed Dial ("speeddial").
         {"startup", "session"},
         // Browsing: zoom in percent; desktop: a desktop browser's user agent.
-        {"javascript", true}, {"images", true}, {"zoom", 100}, {"desktop", false},
+        {"javascript", true}, {"images", true}, {"zoom", 100},
         // Search: the default engine's name.
         {"engine", "SearXNG"}, {"suggestions", true},
         // Privacy: cookies 0 all, 1 no third-party, 2 none.
@@ -81,11 +107,13 @@ static QVariantMap defaults()
         {"adblockAllowed", QVariantList{}},
         // Downloads.
         {"downloads", QStandardPaths::writableLocation(QStandardPaths::DownloadLocation)}, {"downloadAsk", false},
-        // The site's colour; the camera's notch hidden in a black band; YouTube on Invidious
-        // (empty: YouTube itself).
-        {"tint", true}, {"notch", false}, {"invidious", "https://yewtu.be"},
+        // The site's colour; the camera's notch hidden in a black band; the redirects, one
+        // line each: "youtube.com youtu.be = https://yewtu.be" (a host covers its subdomains;
+        // a line starting with # is off; YouTube on Invidious, a public instance: set yours).
+        {"tint", true}, {"notch", false}, {"redirects", REDIRECTS.arg("https://yewtu.be")},
         // The sites whose bad certificate the user let through (Falkon's IgnoredSslHosts).
         {"sslAllowed", QVariantList{}},
+        {"desktopSites", QVariantList{}},
     };
 }
 
@@ -119,6 +147,11 @@ Store::Store(const QString &dir, const QString &schema, QObject *parent)
 {
     QDir().mkpath(m_dir + "/thumbs");
     QSettings s(m_dir + "/fuyo.conf", QSettings::IniFormat);
+    if (!s.contains("redirects") && s.contains("invidious")) { // before the redirects: Invidious alone
+        const QString old = s.value("invidious").toString();
+        s.setValue("redirects", old.isEmpty() ? "# " + REDIRECTS.arg("https://yewtu.be") : REDIRECTS.arg(old));
+        s.remove("invidious");
+    }
     const QVariantMap d = defaults();
     for (auto it = d.begin(); it != d.end(); ++it) {
         QVariant v = s.value(it.key(), it.value());
@@ -184,6 +217,9 @@ Store::Store(const QString &dir, const QString &schema, QObject *parent)
     });
     m_channel = new QQmlWebChannel(this);
     m_channel->registerObject(QStringLiteral("autoFill"), new AutoFillJsObject(m_autofill, this));
+    auto *scroll = new ScrollJs(this);
+    connect(scroll, &ScrollJs::pageScrolled, this, &Store::pageScrolled);
+    m_channel->registerObject(QStringLiteral("qz_scroll"), scroll); // external.extra.scroll
     // Falkon's GreaseMonkey, in Falkon's layout (<profile>/extensions/greasemonkey/: the scripts,
     // requires/, values.ini; <profile>/extensions/extensions.ini); its values' object on the
     // channel as Falkon's extra objects (qz_<name>: the page's external.extra.greasemonkey).
@@ -194,7 +230,7 @@ Store::Store(const QString &dir, const QString &schema, QObject *parent)
     m_history->setSaving(m_settings["history"].toBool());
     m_bookmarks = new Bookmarks(m_dir + "/bookmarks.json", QFileInfo(schema).dir().filePath("bookmarks.json"), this);
     for (auto signal : {&Bookmarks::bookmarkAdded, &Bookmarks::bookmarkRemoved, &Bookmarks::bookmarkChanged})
-        connect(m_bookmarks, signal, this, &Store::bookmarksChanged);
+        connect(m_bookmarks, signal, this, [this] { emit bookmarksChanged(); emit dialsChanged(); });
     loadDials();
     loadEngines();
 }
@@ -204,14 +240,6 @@ void Store::set(const QString &key, const QVariant &value)
     QVariant v = value;
     if (v.metaType() == QMetaType::fromType<QJSValue>()) // a list from the QML: plain lists and maps
         v = v.value<QJSValue>().toVariant();
-    if (key == "invidious") { // "tube.example.org" works too
-        QString u = v.toString().trimmed();
-        if (!u.isEmpty() && !u.contains("://"))
-            u = "https://" + u;
-        while (u.endsWith('/'))
-            u.chop(1);
-        v = u;
-    }
     if (m_settings.value(key) == v)
         return;
     m_settings[key] = v;
@@ -246,7 +274,8 @@ void Store::apply()
 {
     {
         QMutexLocker lock(&m_ioLock);
-        m_io = {m_settings["invidious"].toString()};
+        m_io = {redirects(m_settings["redirects"].toString()), m_settings["desktopSites"].toStringList(),
+                desktopAgent(m_engineAgent).toUtf8()};
     }
     m_cookies = m_settings["cookies"].toInt();
     if (m_history)
@@ -254,7 +283,7 @@ void Store::apply()
     if (m_autofill)
         m_autofill->loadSettings(m_settings["passwords"].toBool(), m_settings["fillPasswords"].toBool());
     if (m_profile)
-        m_profile->setHttpUserAgent(m_settings["desktop"].toBool() ? desktopAgent(m_engineAgent) : mobileAgent(m_engineAgent));
+        m_profile->setHttpUserAgent(mobileAgent(m_engineAgent)); // a site's desktop pages: desktopSites
 }
 
 Store::Io Store::io() const
@@ -274,6 +303,14 @@ void Store::attach(QQuickWebEngineProfile *profile)
     profile->setPersistentPermissionsPolicy(QQuickWebEngineProfile::PersistentPermissionsPolicy::AskEveryTime);
     // Cookies, as Falkon's CookieJar::cookieFilter(): the cookie's own site (its origin) denied
     // first, then third parties when blocked, then the site allowed, else the global setting.
+    // Each cookie's time, for clear(): the engine keeps none it would tell.
+    connect(profile->cookieStore(), &QWebEngineCookieStore::cookieAdded, this, [this](const QNetworkCookie &c) {
+        m_cookieTimes.removeIf([&](const auto &t) { return t.first.hasSameIdentifier(c); });
+        m_cookieTimes.append({c, QDateTime::currentMSecsSinceEpoch()});
+    });
+    connect(profile->cookieStore(), &QWebEngineCookieStore::cookieRemoved, this, [this](const QNetworkCookie &c) {
+        m_cookieTimes.removeIf([&](const auto &t) { return t.first.hasSameIdentifier(c); });
+    });
     profile->cookieStore()->setCookieFilter([this](const QWebEngineCookieStore::FilterRequest &r) {
         int site;
         {
@@ -379,6 +416,28 @@ void Store::clearSiteData()
         return;
     m_profile->cookieStore()->deleteAllCookies();
     m_profile->clearHttpCache();
+}
+
+void Store::clear(qint64 since, bool history, bool cookies, bool cache)
+{
+    if (history && since == 0) {
+        clearHistory();
+    } else if (history) {
+        QSqlQuery q(m_db);
+        q.prepare("DELETE FROM history WHERE date >= ?");
+        q.addBindValue(since);
+        q.exec();
+    }
+    if (cookies && m_profile) {
+        if (since == 0)
+            m_profile->cookieStore()->deleteAllCookies();
+        else
+            for (const auto &[cookie, when] : std::as_const(m_cookieTimes))
+                if (when >= since)
+                    m_profile->cookieStore()->deleteCookie(cookie);
+    }
+    if (cache && m_profile)
+        m_profile->clearHttpCache();
 }
 
 void Store::atExit()
@@ -564,26 +623,219 @@ QString Store::urlFor(const QString &text) const
     return s.replace("%s", QString::fromUtf8(QUrl::toPercentEncoding(words)));
 }
 
-// --- Speed Dial: startpage.json {"dials": [{url, title}], "top": [...]} ----------------------
+// --- Speed Dial: a "Speed Dial" folder in the bookmarks (Bookmarks Menu), as Vivaldi keeps it:
+// its order is the dials' order, its folders theirs (one level), so it is kept, edited, imported
+// and exported with the bookmarks. Before it: startpage.json ({"dials": [{url, title}], "top"}),
+// "[Folder] Name" titles; moved in once, the file left as it was.
+
+static const QString speedDialTitle = QStringLiteral("Speed Dial");
+static const QString folderMark = QString(QChar(0x2063)); // the old titles' mark
+
+static BookmarkItem *newBookmark(BookmarkItem::Type type, const QString &title, const QString &url = QString())
+{
+    auto *item = new BookmarkItem(type);
+    item->setTitle(title);
+    if (type == BookmarkItem::Url)
+        item->setUrl(QUrl(url));
+    return item;
+}
+
+BookmarkItem *Store::speedDial() const
+{
+    for (BookmarkItem *item : m_bookmarks->menuFolder()->children())
+        if (item->isFolder() && item->title() == speedDialTitle)
+            return item;
+    return nullptr;
+}
 
 void Store::loadDials()
 {
+    if (speedDial())
+        return;
+    BookmarkItem *sd = newBookmark(BookmarkItem::Folder, speedDialTitle);
+    m_bookmarks->addBookmark(m_bookmarks->menuFolder(), sd);
     const QVariantMap root = readJson(m_dir + "/startpage.json").toMap();
-    m_dials = root.value("dials").toList();
-    m_dialOrder = root.value("top").toStringList();
-    if (m_dials.isEmpty()) // a first start: a few to begin with
+    const QVariantList old = root.value("dials").toList();
+    QStringList keys = root.value("top").toStringList();
+    if (old.isEmpty()) { // a first start: a few to begin with
         for (const auto &[u, t] : {std::pair{"https://forum.sailfishos.org", "Sailfish OS Forum"},
                                   std::pair{"https://kde.org", "KDE"},
                                   std::pair{"https://www.falkon.org", "Falkon"}})
-            m_dials.append(QVariantMap{{"url", u}, {"title", t}});
+            m_bookmarks->addBookmark(sd, newBookmark(BookmarkItem::Url, t, u));
+        return;
+    }
+    // Each old dial's folder: a marked "[Folder] Name" title, or an unmarked one whose folder
+    // is in the order (as the startpage plugin read them).
+    struct Old { QString url, folder, name; };
+    QList<Old> dials;
+    for (const QVariant &v : old) {
+        const QString url = v.toMap().value("url").toString(), title = v.toMap().value("title").toString();
+        const QString t = title.startsWith(folderMark) ? title.mid(1) : title;
+        const int end = t.indexOf(']');
+        QString folder = t.startsWith('[') && end > 0 ? t.mid(1, end - 1).trimmed() : QString();
+        if (!folder.isEmpty() && !title.startsWith(folderMark) && !keys.contains("f:" + folder))
+            folder.clear();
+        dials << Old{url, folder, folder.isEmpty() ? title : t.mid(end + 1).trimmed()};
+    }
+    for (const Old &d : std::as_const(dials))
+        if (const QString k = d.folder.isEmpty() ? "u:" + d.url : "f:" + d.folder; !keys.contains(k))
+            keys << k;
+    for (const QString &k : std::as_const(keys)) {
+        if (k.startsWith("f:")) {
+            BookmarkItem *folder = nullptr;
+            for (const Old &d : std::as_const(dials))
+                if (d.folder == k.mid(2)) {
+                    if (!folder)
+                        m_bookmarks->addBookmark(sd, folder = newBookmark(BookmarkItem::Folder, d.folder));
+                    m_bookmarks->addBookmark(folder, newBookmark(BookmarkItem::Url, d.name, d.url));
+                }
+        } else {
+            for (const Old &d : std::as_const(dials))
+                if (d.folder.isEmpty() && "u:" + d.url == k) {
+                    m_bookmarks->addBookmark(sd, newBookmark(BookmarkItem::Url, d.name, d.url));
+                    break;
+                }
+        }
+    }
 }
 
-void Store::saveDials()
+// The dials as the Speed Dial shows them: [{url, name}] and folders [{name, dials: [{url, name}]}].
+QVariantList Store::dials() const
 {
-    QVariantMap root = readJson(m_dir + "/startpage.json").toMap();
-    root["dials"] = m_dials;
-    writeJson(m_dir + "/startpage.json", root);
-    emit dialsChanged();
+    QVariantList out;
+    BookmarkItem *sd = speedDial();
+    if (!sd)
+        return out;
+    for (BookmarkItem *item : sd->children()) {
+        if (item->isUrl()) {
+            out << QVariantMap{{"url", item->urlString()}, {"name", item->title()}};
+        } else if (item->isFolder()) {
+            QVariantList inner;
+            for (BookmarkItem *d : item->children())
+                if (d->isUrl())
+                    inner << QVariantMap{{"url", d->urlString()}, {"name", d->title()}};
+            out << QVariantMap{{"name", item->title()}, {"dials", inner}};
+        }
+    }
+    return out;
+}
+
+QStringList Store::dialUrls() const
+{
+    QStringList out;
+    if (BookmarkItem *sd = speedDial())
+        for (BookmarkItem *item : sd->children()) {
+            if (item->isUrl())
+                out << item->urlString();
+            else if (item->isFolder())
+                for (BookmarkItem *d : item->children())
+                    if (d->isUrl())
+                        out << d->urlString();
+        }
+    return out;
+}
+
+// A dial by its address ("u:url"), or a folder of the top level by its name ("f:Name").
+BookmarkItem *Store::dialItem(const QString &key) const
+{
+    BookmarkItem *sd = speedDial();
+    if (!sd)
+        return nullptr;
+    const bool folder = key.startsWith("f:");
+    const QString what = key.mid(2);
+    for (BookmarkItem *item : sd->children()) {
+        if (folder ? item->isFolder() && item->title() == what : item->isUrl() && item->urlString() == what)
+            return item;
+        if (!folder && item->isFolder())
+            for (BookmarkItem *d : item->children())
+                if (d->isUrl() && d->urlString() == what)
+                    return d;
+    }
+    return nullptr;
+}
+
+// Moves item into parent at row (as the rows are once it is out of its own place).
+void Store::placeDial(BookmarkItem *item, BookmarkItem *parent, int row)
+{
+    if (m_bookmarks->removeBookmark(item))
+        m_bookmarks->insertBookmark(parent, qBound(0, row, parent->children().size()), item);
+}
+
+// A folder left with one dial: that one comes out in its place, and the folder goes.
+void Store::dissolve(BookmarkItem *folder)
+{
+    BookmarkItem *sd = speedDial();
+    if (!folder || folder == sd || !folder->isFolder() || folder->children().size() > 1)
+        return;
+    const int row = sd->children().indexOf(folder);
+    if (!folder->children().isEmpty())
+        placeDial(folder->children().first(), sd, row);
+    if (m_bookmarks->removeBookmark(folder))
+        delete folder;
+}
+
+bool Store::hasDial(const QString &url) const
+{
+    return dialItem("u:" + url);
+}
+
+void Store::addDial(const QString &url, const QString &title)
+{
+    BookmarkItem *sd = speedDial();
+    if (url.isEmpty() || !sd || hasDial(url))
+        return;
+    m_bookmarks->addBookmark(sd, newBookmark(BookmarkItem::Url, title.isEmpty() ? QUrl(url).host() : title, url));
+}
+
+void Store::removeDial(const QString &url)
+{
+    BookmarkItem *item = dialItem("u:" + url);
+    if (!item)
+        return;
+    BookmarkItem *folder = item->parent();
+    if (m_bookmarks->removeBookmark(item))
+        delete item;
+    QFile::remove(dialThumb(url));
+    dissolve(folder);
+}
+
+void Store::moveDial(const QString &key, int row)
+{
+    if (BookmarkItem *item = dialItem(key))
+        placeDial(item, item->parent(), row);
+}
+
+void Store::makeFolder(const QString &target, const QString &dragged, const QString &name)
+{
+    BookmarkItem *sd = speedDial(), *t = dialItem("u:" + target), *d = dialItem("u:" + dragged);
+    if (!sd || !t || !d || t == d || t->parent() != sd || name.trimmed().isEmpty())
+        return;
+    BookmarkItem *folder = newBookmark(BookmarkItem::Folder, name.trimmed());
+    m_bookmarks->insertBookmark(sd, sd->children().indexOf(t), folder); // in the target's place
+    BookmarkItem *from = d->parent();
+    placeDial(t, folder, 0);
+    placeDial(d, folder, 1);
+    dissolve(from);
+}
+
+void Store::joinFolder(const QString &url, const QString &folder)
+{
+    BookmarkItem *d = dialItem("u:" + url), *f = dialItem("f:" + folder);
+    if (!d || !f || d->parent() == f)
+        return;
+    BookmarkItem *from = d->parent();
+    placeDial(d, f, f->children().size());
+    dissolve(from);
+}
+
+void Store::leaveFolder(const QString &url)
+{
+    BookmarkItem *sd = speedDial(), *d = dialItem("u:" + url);
+    if (!sd || !d || d->parent() == sd)
+        return;
+    BookmarkItem *folder = d->parent();
+    placeDial(d, sd, sd->children().indexOf(folder) + 1);
+    dissolve(folder);
 }
 
 static QString thumbName(const QString &url);
@@ -595,14 +847,12 @@ void Store::fetchDialIcons()
 {
     if (!m_iconNet)
         m_iconNet = new QNetworkAccessManager(this);
-    for (const QVariant &d : std::as_const(m_dials)) {
-        const QString url = d.toMap().value("url").toString();
+    for (const QString &url : dialUrls())
         if (url.startsWith("http") && dialThumb(url).isEmpty())
             fetchDialIcon(url);
-    }
 }
 
-void Store::fetchDialIcon(const QString &dial)
+void Store::fetchIcon(const QString &dial, const std::function<void(const QImage &)> &done)
 {
     const auto get = [this](const QUrl &url) {
         QNetworkRequest request(url);
@@ -611,7 +861,7 @@ void Store::fetchDialIcon(const QString &dial)
         return m_iconNet->get(request);
     };
     QNetworkReply *page = get(QUrl(dial));
-    connect(page, &QNetworkReply::finished, this, [this, page, dial, get] {
+    connect(page, &QNetworkReply::finished, this, [this, page, get, done] {
         page->deleteLater();
         const QString html = QString::fromUtf8(page->read(512 * 1024));
         static const QRegularExpression link(R"(<link\b[^>]*>)", QRegularExpression::CaseInsensitiveOption);
@@ -630,7 +880,7 @@ void Store::fetchDialIcon(const QString &dial)
             }
         }
         QNetworkReply *reply = get(icon);
-        connect(reply, &QNetworkReply::finished, this, [this, reply, dial] {
+        connect(reply, &QNetworkReply::finished, this, [reply, done] {
             reply->deleteLater();
             QByteArray data = reply->readAll();
             QBuffer buffer(&data);
@@ -643,59 +893,57 @@ void Store::fetchDialIcon(const QString &dial)
                 if (next.width() > image.width())
                     image = next;
             } while (reader.jumpToNextImage());
-            if (image.isNull())
-                return;
-            if (image.width() > 64)
-                image = image.scaled(64, 64, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-            if (!image.save(m_dir + "/thumbs/icon-" + thumbName(dial), "PNG") || m_iconsDue)
-                return;
-            m_iconsDue = true; // one refresh for the icons that come together
-            QTimer::singleShot(500, this, [this] {
-                m_iconsDue = false;
-                emit dialsChanged();
-            });
+            if (!image.isNull())
+                done(image);
         });
     });
 }
 
-bool Store::hasDial(const QString &url) const
+void Store::fetchDialIcon(const QString &dial)
 {
-    for (const QVariant &d : m_dials)
-        if (d.toMap().value("url").toString() == url)
-            return true;
-    return false;
+    fetchIcon(dial, [this, dial](const QImage &icon) {
+        const QImage image = icon.width() > 64 ? icon.scaled(64, 64, Qt::KeepAspectRatio, Qt::SmoothTransformation) : icon;
+        if (!image.save(m_dir + "/thumbs/icon-" + thumbName(dial), "PNG") || m_iconsDue)
+            return;
+        m_iconsDue = true; // one refresh for the icons that come together
+        QTimer::singleShot(500, this, [this] {
+            m_iconsDue = false;
+            emit dialsChanged();
+        });
+    });
 }
 
-void Store::addDial(const QString &url, const QString &title)
+QString Store::siteColour(const QString &host) const
 {
-    if (url.isEmpty() || hasDial(url))
+    return host.isEmpty() ? QString() : QSettings(m_dir + "/fuyo.conf", QSettings::IniFormat).value("SiteColours/" + host).toString();
+}
+
+void Store::keepSiteColour(const QString &host, const QString &colour)
+{
+    if (host.isEmpty() || colour.isEmpty() || siteColour(host) == colour)
         return;
-    m_dials.append(QVariantMap{{"url", url}, {"title", title.isEmpty() ? QUrl(url).host() : title}});
-    saveDials();
+    QSettings(m_dir + "/fuyo.conf", QSettings::IniFormat).setValue("SiteColours/" + host, colour);
 }
 
-void Store::setDialTitle(const QString &url, const QString &title)
+// The site's icon (as a dial's: its touch icon, its icon link, else /favicon.ico) and its
+// colour, for a site with none kept yet; once a run per host.
+void Store::fetchSiteColour(const QString &url)
 {
-    for (QVariant &d : m_dials)
-        if (d.toMap().value("url").toString() == url) {
-            QVariantMap m = d.toMap();
-            m["title"] = title;
-            d = m;
-            saveDials();
-            return;
-        }
+    static QSet<QString> asked;
+    const QUrl u(url);
+    const QString host = u.host().remove(QRegularExpression("^www\\."));
+    if (!u.scheme().startsWith("http") || host.isEmpty() || !siteColour(host).isEmpty() || asked.contains(host))
+        return;
+    asked << host;
+    if (!m_iconNet)
+        m_iconNet = new QNetworkAccessManager(this);
+    fetchIcon(u.adjusted(QUrl::RemovePath | QUrl::RemoveQuery | QUrl::RemoveFragment).toString(), [this, host](const QImage &icon) {
+        const QString c = dominant(icon.width() > 64 ? icon.scaled(64, 64, Qt::KeepAspectRatio, Qt::SmoothTransformation) : icon);
+        if (!c.isEmpty())
+            emit siteColourFound(host, c);
+    });
 }
 
-void Store::removeDial(const QString &url)
-{
-    for (int i = 0; i < m_dials.size(); ++i)
-        if (m_dials[i].toMap().value("url").toString() == url) {
-            m_dials.removeAt(i);
-            QFile::remove(dialThumb(url));
-            saveDials();
-            return;
-        }
-}
 
 static QString thumbName(const QString &url)
 {
@@ -767,18 +1015,28 @@ QString Store::bookmarkTitle(const QString &ref) const
     return item ? item->title() : QString();
 }
 
+// The ★ is about the bookmarks outside the Speed Dial (a dial has its own row in the menu).
+static bool inFolder(const BookmarkItem *item, const BookmarkItem *folder)
+{
+    for (; item; item = item->parent())
+        if (item == folder)
+            return true;
+    return false;
+}
+
 bool Store::isBookmarked(const QString &url) const
 {
-    return m_bookmarks->isBookmarked(QUrl(url));
+    const auto found = m_bookmarks->searchBookmarks(QUrl(url));
+    return std::any_of(found.begin(), found.end(), [this](BookmarkItem *b) { return !inFolder(b, speedDial()); });
 }
 
 // The ★: off removes the page's bookmarks, on adds it to the folder used last (Falkon's way).
 void Store::toggleBookmark(const QString &url, const QString &title)
 {
-    const auto found = m_bookmarks->searchBookmarks(QUrl(url));
-    if (!found.isEmpty()) {
+    if (isBookmarked(url)) {
+        const auto found = m_bookmarks->searchBookmarks(QUrl(url));
         for (BookmarkItem *item : found)
-            if (m_bookmarks->removeBookmark(item))
+            if (!inFolder(item, speedDial()) && m_bookmarks->removeBookmark(item))
                 delete item;
         return;
     }
@@ -826,6 +1084,30 @@ void Store::moveBookmark(const QString &ref, const QString &folderRef)
             return;
     if (m_bookmarks->removeBookmark(item))
         m_bookmarks->addBookmark(folder, item);
+}
+
+bool Store::importBookmarks(const QString &path)
+{
+    HtmlImporter importer;
+    importer.setPath(path);
+    if (!importer.prepareImport())
+        return false;
+    BookmarkItem *folder = importer.importBookmarks();
+    if (!folder || folder->children().isEmpty()) {
+        delete folder;
+        return false;
+    }
+    m_bookmarks->addBookmark(m_bookmarks->unsortedFolder(), folder);
+    return true;
+}
+
+QString Store::exportBookmarks()
+{
+    const QString path = QDir(m_settings["downloads"].toString())
+                             .filePath("bookmarks-" + QDate::currentDate().toString("yyyy-MM-dd") + ".html");
+    HtmlExporter exporter;
+    exporter.setPath(path);
+    return exporter.exportBookmarks(m_bookmarks->rootItem()) ? path : QString();
 }
 
 QVariantList Store::searchBookmarks(const QString &text, int limit) const
@@ -908,6 +1190,20 @@ void Store::clearHistory()
 void Store::removeHistory(const QString &url)
 {
     m_history->deleteHistoryEntry(url);
+}
+
+QString Store::desktopScript() const
+{
+    const QStringList sites = m_settings["desktopSites"].toStringList();
+    if (sites.isEmpty() || m_engineAgent.isEmpty())
+        return {};
+    const QString list = "[\"" + sites.join("\",\"") + "\"]", agent = desktopAgent(m_engineAgent);
+    return "(function () { var h = location.hostname.replace(/^www\\./, '');"
+           " if (!" + list + ".some(function (d) { return h === d || h.endsWith('.' + d) })) return;"
+           " var n = Object.getPrototypeOf(navigator), ua = '" + agent + "';"
+           " var set = function (k, v) { Object.defineProperty(n, k, { get: function () { return v }, configurable: true }) };"
+           " set('userAgent', ua); set('appVersion', ua.slice(8)); set('platform', 'Linux x86_64');"
+           " set('maxTouchPoints', 0); set('userAgentData', undefined); })()";
 }
 
 bool Store::sslAllowed(const QString &host) const
@@ -1018,13 +1314,27 @@ void Store::setSiteOption(const QString &url, const QString &column, int value)
     m_sites->setOption(column, QUrl(url), value); // written off the main thread: changed() follows
 }
 
+// The sites with a setting of their own: a row is kept when its values go back to the default
+// (and a zoom at the default level looks like the default), so those rows are left out.
 QStringList Store::sitesWithSettings() const
 {
     QStringList out;
+    const int defaultZoom = zooms.indexOf(m_settings["zoom"].toInt());
     QSqlQuery q(m_db);
-    q.exec("SELECT server FROM site_settings ORDER BY server");
-    while (q.next())
-        out << q.value(0).toString();
+    q.exec("SELECT * FROM site_settings ORDER BY server");
+    while (q.next()) {
+        const QSqlRecord r = q.record();
+        for (int i = 0; i < r.count(); ++i) {
+            const QString name = r.fieldName(i);
+            const int v = q.value(i).toInt();
+            if (name == "id" || name == "server" || q.value(i).isNull())
+                continue;
+            if (name == "zoom_level" ? v != -1 && v != defaultZoom : v != 0) {
+                out << q.value("server").toString();
+                break;
+            }
+        }
+    }
     return out;
 }
 
@@ -1122,7 +1432,18 @@ QObject *Store::greasemonkey() const
 
 QStringList Store::autofillScripts() const
 {
-    return {Scripts::setupWebChannel(), Scripts::setupFormObserver()};
+    // A box's scrolls, summed over 100 ms (the page's own: the view's scrollPosition).
+    static const QString scroll = QStringLiteral(
+        "(function () { var last = new WeakMap(), sum = 0, timer = 0;"
+        " function send() { timer = 0; var x = window.external && external.extra && external.extra.scroll;"
+        "   if (x) x.scrolled(Math.max(-2e6, Math.round(sum))); sum = 0; }"
+        " document.addEventListener('scroll', function (e) { var t = e.target;"
+        "   if (t === document || !(t instanceof Element)) return;"
+        "   var y = t.scrollTop, p = last.get(t); last.set(t, y);"
+        "   if (p === undefined) return;"
+        "   sum = y <= 0 ? -1e6 : sum + y - p;"
+        "   if (!timer) timer = setTimeout(send, 100); }, { capture: true, passive: true }); })()");
+    return {Scripts::setupWebChannel(), Scripts::setupFormObserver(), scroll};
 }
 
 QString Store::fillScript(const QString &url)

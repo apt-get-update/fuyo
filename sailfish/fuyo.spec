@@ -1,8 +1,8 @@
 # 扶揺 Fuyō for Sailfish OS (aarch64): a Silica UI on Keel (Silica on Qt 6, from Reef's repo)
 # over QtWebEngine 6.8 (Chum testing). Built by sailfish/build.sh rpm on the build machine.
 Name:       fuyo
-Version:    0.1.0
-Release:    21
+Version:    0.2.0
+Release:    1
 Summary:    Web browser, after KDE's Falkon
 License:    GPL-3.0-or-later
 URL:        https://github.com/apt-get-update/fuyo
@@ -31,6 +31,8 @@ install -Dm755 %{name} %{buildroot}%{_bindir}/%{name}
 install -d %{buildroot}%{_datadir}/%{name}
 cp -r qml data imports %{buildroot}%{_datadir}/%{name}/ # imports/: a link to Keel's pickers plugin, kept a link
 rm -rf %{buildroot}%{_datadir}/%{name}/qml/.claude # a tool's scratch folder, if any
+install -d %{buildroot}%{_datadir}/%{name}/translations # Keel's SailfishApp loads fuyo-<lang>.qm there
+install -m644 translations/*.qm %{buildroot}%{_datadir}/%{name}/translations/
 install -Dm644 %{name}.desktop %{buildroot}%{_datadir}/applications/%{name}.desktop
 install -Dm644 dragon.%{name}.service %{buildroot}%{_datadir}/dbus-1/services/dragon.%{name}.service
 for n in 86 108 128 172; do

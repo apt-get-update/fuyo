@@ -1,5 +1,6 @@
 import QtQuick 6.4
 import Sailfish.Silica 1.0
+import "../components"
 
 // qmllint disable unqualified
 // The history (Falkon's), newest first, each with its day and hour; the field at the top finds
@@ -41,7 +42,7 @@ Page {
             }
         }
 
-        PullDownMenu {
+        Pulley {
             MenuItem {
                 text: qsTr("Clear history")
                 onClicked: remorse.execute(qsTr("Clearing history"), function () {

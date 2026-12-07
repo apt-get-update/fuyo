@@ -63,7 +63,7 @@ make phone-dials PHONE=jolla     # the desktop's Speed Dial, folders too, to the
 | image:docs/icons/tint.svg[tint,32] `tint` | The current tab, the navigation bar and (in Umbriel, a rule in `~/.config/umbriel/falkon.toml`) the window border take the site's colour
 | image:docs/icons/vim.svg[vim,32] `vim` | Vim keys in every page (`?` lists them); `gm`/`gM` play the page or a hinted link in mpv
 | image:plugins/startpage/icon.svg[startpage,32] `startpage` | Speed Dial at `extension://startpage/`, Noctalia colours and wallpaper
-| image:docs/icons/redirect.svg[redirect,32] `redirect` | YouTube pages and embeds open on an Invidious instance (set yours in its settings)
+| image:docs/icons/redirect.svg[redirect,32] `redirect` | Sites open elsewhere, by rules of one line each (`youtube.com youtu.be = https://yewtu.be`); YouTube on Invidious by default, embeds too
 | image:docs/icons/mail.svg[mail,32] `mail` | Mail on the shoulders of giants: mbsync, notmuch, msmtp; see below
 | image:docs/icons/claude.png[claude,32] `claude` | Claude Code drives Falkon in its own gold « Claude » tab stack (needs `tabstack`); see below
 |===

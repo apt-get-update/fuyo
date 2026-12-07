@@ -1,22 +1,24 @@
 import QtQuick 6.4
 import Sailfish.Silica 1.0
+import "../components"
 
 // qmllint disable unqualified
-// Falkon's preferences that fit a phone, on one page as Jolla's browser has them; the lists
-// (search engines, AdBlock) on their own pages. Each change is kept at once (store.set).
+// Falkon's preferences that fit a phone, on one page as Jolla's browser has them: the pages of
+// their own first (AdBlock, user scripts, redirects), then few words; clearing in the pulley.
+// Each change is kept at once (store.set).
 Page {
     id: page
 
     readonly property var s: store.settings
 
-    // A setting as a choice, a switch or a text field: key, and what it shows.
-    component Choice: ComboBox {
+    // A setting as a choice (with its icon) or a switch (none, as Jolla's browser settings): key, and what it shows.
+    component Choice: IconComboBox {
+        id: choice
         property string key
         property var values: [] // [[value, text]]
-        // A tap on it with its list open closes the list (Silica's opens it again).
-        property bool _open
-        onPressed: _open = menu.active
-        onClicked: if (_open) Qt.callLater(menu.close)
+        // A tap on it with its list open closes the list (Silica's opens it again), as the
+        // site settings' choices.
+        MouseArea { anchors.fill: parent; enabled: choice._menuOpen; onClicked: choice.menu.close() }
         currentIndex: values.findIndex(function (v) { return v[0] === page.s[key] })
         menu: ContextMenu {
             Repeater {
@@ -31,42 +33,48 @@ Page {
         automaticCheck: false
         onClicked: store.set(key, !checked)
     }
-    component Field: TextField {
-        property string key
-        width: parent.width
-        text: page.s[key]
-        inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
-        EnterKey.iconSource: "image://theme/icon-m-enter-close"
-        EnterKey.onClicked: focus = false
-        onActiveFocusChanged: if (!activeFocus) store.set(key, text)
-    }
 
-    // A page of its own, with its icon (as Jolla's settings list them).
+    // A page of its own (or an action), with its icon (as Jolla's settings list them).
     component Entry: BackgroundItem {
+        id: entry // (inside, "parent" is Silica's content item, not the row)
         property string icon
         property string text
+        property string description
         property string value
         property string target // its page (not "page": the settings page's own id)
-        height: Theme.itemSizeMedium
-        onClicked: pageStack.push(Qt.resolvedUrl(target))
+        property var action    // else, what a tap does
+        height: Math.max(Theme.itemSizeMedium, words.height + 2 * Theme.paddingMedium)
+        onClicked: action ? action() : pageStack.push(Qt.resolvedUrl(target))
         Icon {
             id: mark
             x: Theme.horizontalPageMargin
             anchors.verticalCenter: parent.verticalCenter
-            source: parent.icon
+            source: entry.icon
             sourceSize: Qt.size(Theme.iconSizeMedium, Theme.iconSizeMedium) // an .svg of ours too
-            highlighted: parent.highlighted
+            highlighted: entry.highlighted
         }
-        Label {
+        Column {
+            id: words
             anchors { left: mark.right; leftMargin: Theme.paddingLarge; right: shown.left; rightMargin: Theme.paddingMedium; verticalCenter: parent.verticalCenter }
-            text: parent.text
-            truncationMode: TruncationMode.Fade
-            color: parent.highlighted ? pageStack.palette.highlightColor : Theme.primaryColor
+            Label {
+                width: parent.width
+                text: entry.text
+                truncationMode: TruncationMode.Fade
+                color: entry.highlighted ? pageStack.palette.highlightColor : Theme.primaryColor
+            }
+            Label {
+                width: parent.width
+                visible: entry.description !== ""
+                text: entry.description
+                wrapMode: Text.Wrap
+                font.pixelSize: Theme.fontSizeExtraSmall
+                color: entry.highlighted ? pageStack.palette.secondaryHighlightColor : Theme.secondaryColor
+            }
         }
         Label {
             id: shown
             anchors { right: parent.right; rightMargin: Theme.horizontalPageMargin; verticalCenter: parent.verticalCenter }
-            text: parent.value
+            text: entry.value
             color: pageStack.palette.highlightColor
         }
     }
@@ -77,99 +85,17 @@ Page {
         anchors.fill: parent
         contentHeight: column.height + Theme.paddingLarge
 
+        Pulley {
+            MenuItem { text: qsTr("Clear…"); onClicked: pageStack.push(clearDialog) }
+        }
+
         Column {
             id: column
             width: parent.width
 
             PageHeader { title: qsTr("Settings") }
 
-            SectionHeader { text: qsTr("Start") }
-            TextSwitch {
-                text: qsTr("Restore tabs")
-                description: qsTr("Else Fuyō starts on the Speed Dial")
-                checked: page.s.startup === "session"
-                automaticCheck: false
-                onClicked: store.set("startup", checked ? "speeddial" : "session")
-            }
-
-            SectionHeader { text: qsTr("Search") }
-            ValueButton {
-                label: qsTr("Search engine")
-                value: page.s.engine
-                description: qsTr("Others by their shortcut in the address field: w kyoto")
-                onClicked: pageStack.push(Qt.resolvedUrl("SearchPage.qml"))
-            }
-            Toggle {
-                key: "suggestions"
-                text: qsTr("Search suggestions")
-                description: qsTr("The engine suggests as you type: your words go to it.")
-            }
-
-            // What every site gets; a site's own settings change it for that site.
-            SectionHeader { text: qsTr("Sites") }
-            Toggle {
-                key: "tint"
-                text: qsTr("Site colour")
-                description: qsTr("The bar and the pages take the site's colour.")
-            }
-            Toggle {
-                key: "notch"
-                visible: Screen.topCutout.height > 0
-                text: qsTr("Hide the notch")
-                description: qsTr("In portrait, the page starts under a black band over the camera.")
-            }
-            Toggle { key: "javascript"; text: qsTr("JavaScript") }
-            Toggle { key: "images"; text: qsTr("Load images") }
-            Toggle {
-                key: "desktop"
-                text: qsTr("Desktop sites")
-                description: qsTr("Asks sites for their desktop pages")
-            }
-            Slider {
-                width: parent.width
-                label: qsTr("Page zoom")
-                minimumValue: 50
-                maximumValue: 200
-                stepSize: 10
-                value: page.s.zoom
-                valueText: value + " %"
-                onDownChanged: if (!down) store.set("zoom", value)
-            }
-            Choice {
-                key: "cookies"
-                label: qsTr("Cookies")
-                values: [[0, qsTr("All")], [1, qsTr("No third-party")], [2, qsTr("None")]]
-            }
-            ValueButton {
-                label: qsTr("Sites with their own settings")
-                value: store.sitesWithSettings().length
-                onClicked: pageStack.push(Qt.resolvedUrl("SitePage.qml"))
-            }
-
-            SectionHeader { text: qsTr("Privacy") }
-            Toggle { key: "history"; text: qsTr("Keep history") }
-            Toggle {
-                key: "cookieBanners"
-                text: qsTr("Refuse cookie banners")
-                description: qsTr("Answers a site's cookie question with no, as DuckDuckGo does")
-            }
-            Toggle { key: "clearOnExit"; text: qsTr("Clear history, cookies and cache on exit") }
-            ButtonLayout {
-                Button {
-                    text: qsTr("Clear now")
-                    onClicked: remorse.execute(qsTr("Clearing history, cookies and cache"), function () {
-                        store.clearHistory()
-                        store.clearSiteData()
-                    })
-                }
-            }
-            ValueButton {
-                label: qsTr("Passwords")
-                value: store.passwords().length
-                onClicked: pageStack.push(Qt.resolvedUrl("PasswordsPage.qml"))
-            }
-
-            SectionHeader { text: qsTr("Content") }
+            // The pages of their own first, with their icons (as Jolla's settings list them).
             Entry {
                 icon: "image://theme/icon-m-vpn" // a shield
                 text: qsTr("AdBlock")
@@ -182,28 +108,149 @@ Page {
                 value: store.greasemonkey.enabled ? qsTr("On") : qsTr("Off") // qmllint disable unqualified
                 target: "UserScriptsPage.qml"
             }
-            Field {
-                key: "invidious"
-                label: qsTr("Invidious (YouTube opens there; empty: YouTube)")
-                placeholderText: qsTr("Invidious")
+            Entry {
+                icon: "image://theme/icon-m-shuffle" // the desktop plugin's
+                text: qsTr("Redirects")
+                readonly property int on: page.s.redirects.split("\n").filter(function (l) { return /^\s*[^#\s][^=]*=\s*\S/.test(l) }).length
+                value: on > 0 ? qsTr("%1 on").arg(on) : qsTr("Off")
+                target: "RedirectsPage.qml"
             }
 
-            SectionHeader { text: qsTr("Downloads") }
+            SectionHeader { text: qsTr("General") }
+            TextSwitch {
+                text: qsTr("Restore tabs")
+                checked: page.s.startup === "session"
+                automaticCheck: false
+                onClicked: store.set("startup", checked ? "speeddial" : "session")
+            }
             Toggle { key: "downloadAsk"; text: qsTr("Choose the folder for each download") }
+            Entry {
+                visible: !page.s.downloadAsk
+                icon: "image://theme/icon-m-folder"
+                text: qsTr("Download folder")
+                value: page.s.downloads.replace(/^\/home\/[^\/]+/, "~")
+                action: function () {
+                    var folder = pageStack.push(Qt.createQmlObject("import QtQuick; import Sailfish.Pickers 1.0; Component { FolderPickerDialog {} }", page),
+                                                { title: qsTr("Download folder") })
+                    folder.accepted.connect(function () { store.set("downloads", folder.selectedPath) })
+                }
+            }
+
+            SectionHeader { text: qsTr("Search") }
+            Entry {
+                icon: "image://theme/icon-m-search"
+                text: qsTr("Search engine")
+                value: page.s.engine
+                description: qsTr("Others by their shortcut in the address field: w kyoto")
+                target: "SearchPage.qml"
+            }
+            Toggle {
+                key: "suggestions"
+                text: qsTr("Search suggestions")
+                description: qsTr("Your words go to the engine as you type")
+            }
+
+            // What every site gets; the page menu and a site's own settings change it for one.
+            SectionHeader { text: qsTr("Sites") }
+            Toggle { key: "tint"; text: qsTr("Site colour") }
+            Toggle { key: "notch"; visible: Screen.topCutout.height > 0; text: qsTr("Hide the notch") }
+            Toggle { key: "javascript"; text: qsTr("JavaScript") }
+            Toggle { key: "images"; text: qsTr("Load images") }
+            Slider {
+                width: parent.width
+                label: qsTr("Default zoom")
+                minimumValue: 50
+                maximumValue: 200
+                stepSize: 10
+                value: page.s.zoom
+                valueText: value + " %"
+                onDownChanged: if (!down) store.set("zoom", value)
+            }
+            Entry {
+                icon: "image://theme/icon-m-browser-permissions"
+                text: qsTr("Sites with their own settings")
+                value: store.sitesWithSettings().length
+                target: "SitePage.qml"
+            }
+
+            SectionHeader { text: qsTr("Privacy") }
+            Choice {
+                key: "cookies"
+                icon.source: "image://theme/icon-m-browser-cookies"
+                label: qsTr("Cookies")
+                values: [[0, qsTr("All")], [1, qsTr("No third-party")], [2, qsTr("None")]]
+            }
+            Toggle { key: "history"; text: qsTr("Keep history") }
+            Toggle { key: "cookieBanners"; text: qsTr("Refuse cookie banners") }
+            Toggle { key: "clearOnExit"; text: qsTr("Clear on exit") }
+            Entry {
+                icon: "image://theme/icon-m-keys"
+                text: qsTr("Passwords")
+                value: store.passwords().length
+                target: "PasswordsPage.qml"
+            }
 
             SectionHeader { text: qsTr("About") }
+            // As Ryūgin's: the name, version and tagline (扶揺, the whirlwind Peng rides up, Zhuangzi 1),
+            // whose work it builds on, the licence.
             Label {
                 x: Theme.horizontalPageMargin
                 width: parent.width - 2 * x
                 wrapMode: Text.Wrap
-                color: pageStack.palette.secondaryHighlightColor
-                font.pixelSize: Theme.fontSizeSmall
-                text: qsTr("扶揺 Fuyō, the whirlwind that carries the great bird ninety thousand li up.\n"
-                           + "After KDE's Falkon: its bookmarks, history, search engines and Speed Dial files, shared with the desktop.\n"
-                           + "GPL-3.0-or-later.")
+                textFormat: Text.StyledText
+                linkColor: pageStack.palette.highlightColor
+                font.pixelSize: Theme.fontSizeExtraSmall
+                color: pageStack.palette.secondaryColor
+                text: "扶揺 Fuyō" + (Qt.application.version ? " " + Qt.application.version : "")
+                      + qsTr(", the great bird's whirlwind.") + "<br>"
+                      + qsTr("Built on %1's code.").arg("<a href=\"https://www.falkon.org\">KDE Falkon</a>") + "<br>"
+                      + "GPL-3.0-or-later"
+                onLinkActivated: function (link) { Qt.openUrlExternally(link) }
             }
         }
         VerticalScrollDecorator {}
     }
     RemorsePopup { id: remorse }
+
+    // Clear, as Falkon's Clear recent history: since when, and what.
+    Component {
+        id: clearDialog
+        Dialog {
+            canAccept: history.checked || cookies.checked || cache.checked
+            onAccepted: {
+                var now = new Date(), today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+                var since = [now - 3600000, today.getTime(), now - 7 * 86400000, 0][when.currentIndex]
+                var h = history.checked, c = cookies.checked, k = cache.checked
+                remorse.execute(qsTr("Clearing"), function () { store.clear(since, h, c, k) })
+            }
+            Column {
+                width: parent.width
+                DialogHeader { title: qsTr("Clear"); acceptText: qsTr("Clear") }
+                IconComboBox {
+                    id: when
+                    icon.source: "image://theme/icon-m-time"
+                    label: qsTr("Since")
+                    MouseArea { anchors.fill: parent; enabled: when._menuOpen; onClicked: when.menu.close() }
+                    menu: ContextMenu {
+                        MenuItem { text: qsTr("Last hour") }
+                        MenuItem { text: qsTr("Today") }
+                        MenuItem { text: qsTr("Last 7 days") }
+                        MenuItem { text: qsTr("Always") }
+                    }
+                }
+                TextSwitch { id: history; checked: true; text: qsTr("History") }
+                TextSwitch {
+                    id: cookies
+                    checked: true
+                    text: qsTr("Cookies")
+                    description: when.currentIndex < 3 ? qsTr("Those set since Fuyō started") : ""
+                }
+                TextSwitch {
+                    id: cache
+                    text: qsTr("Cache")
+                    description: qsTr("Always all of it")
+                }
+            }
+        }
+    }
 }

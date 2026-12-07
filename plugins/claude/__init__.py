@@ -2,8 +2,8 @@
 # bin/ of this repo) and Falkon's DevTools port. falkon-mcp asks here through
 # $XDG_RUNTIME_DIR/falkon-claude.sock, one line each way: list | open URL | show ID | close ID |
 # busy ID 0/1 | quit (ID: the page's DevTools id; quit answers Falkon's pid).
-# Claude's tabs live in one gold « Claude » stack (needs the Tab stacks plugin), kept even with
-# one tab; a tab glows gold while Claude acts in it. Errors: claude.log next to extensions.ini.
+# Claude's tabs live in one « Claude » stack (needs the Tab stacks plugin), kept even with one
+# tab: gold while Claude acts (and the tab it acts in glows), dim when it is done. Errors: claude.log next to extensions.ini.
 import functools
 import os
 import sys
@@ -20,6 +20,7 @@ from PySide6.QtWidgets import QApplication, QWidget
 
 KEY = 'claude'   # the stack's id
 GOLD = '#c69a3f'
+IDLE = '#7d7056'  # the stack while Claude does nothing: gold gone dim
 SOCKET = os.path.join(os.environ.get('XDG_RUNTIME_DIR') or '/tmp', 'falkon-claude.sock')
 PLUGIN = None
 LOG = None
@@ -81,6 +82,7 @@ class Claude(Falkon.PluginInterface, QtCore.QObject):
         PLUGIN = self
         LOG = os.path.join(settingsPath, 'claude.log')
         self.busy = {}    # tab -> when its glow ends
+        self.lit = None   # the stack's colour now: gold (busy) or dim
         self.glows = {}   # window -> Glow
         self.timer = QTimer()
         self.timer.setInterval(150)
@@ -90,6 +92,7 @@ class Claude(Falkon.PluginInterface, QtCore.QObject):
         self.server.newConnection.connect(lambda: self.accept())
         if not self.server.listen(SOCKET):
             log('socket: ' + self.server.errorString())
+        QTimer.singleShot(3000, lambda: self.light())  # a restored stack left gold: dim
         self.quit = lambda: self.unload()  # before Python stops, or Falkon crashes at exit
         QApplication.instance().aboutToQuit.connect(self.quit)
 
@@ -148,7 +151,7 @@ class Claude(Falkon.PluginInterface, QtCore.QObject):
         if cmd == 'open':
             window = Falkon.MainApplication.instance().getWindow()
             if KEY not in ts.stacks:
-                ts.register(KEY, 'Claude', GOLD, keep=True)
+                ts.register(KEY, 'Claude', GOLD if self.busy else IDLE, keep=True)
             ms = ts.members(window, KEY)
             tw = window.tabWidget()
             tab = tw.webTab(tw.addView(QUrl(arg or 'about:blank'), Falkon.Qz.NT_SelectedTab))
@@ -174,10 +177,19 @@ class Claude(Falkon.PluginInterface, QtCore.QObject):
             return 'error: unknown command'
         return 'ok'
 
+    def light(self):
+        """The stack gold while Claude acts, dim once done (only when it changes)."""
+        ts = stacks()
+        color = GOLD if self.busy else IDLE
+        if ts and KEY in ts.stacks and (self.lit != color or ts.stacks[KEY]['color'] != color):
+            self.lit = color
+            ts.set_attr(KEY, color=color)
+
     def fade(self):
         """Drop the glows that ended; redraw the bars that glow (or just stopped)."""
         now = time.monotonic()
         self.busy = {t: end for t, end in self.busy.items() if alive(t) and end > now}
+        self.light()
         if not self.busy:
             self.timer.stop()
         lit = {t.browserWindow() for t in self.busy}

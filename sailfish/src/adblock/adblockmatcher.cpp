@@ -20,10 +20,23 @@
 #include "adblockrule.h"
 
 #include <QHash>
+#include <QRegularExpression>
 
 AdBlockMatcher::~AdBlockMatcher()
 {
     clear();
+}
+
+// « Fuyō »: a rule "selector:style(declarations)" (uBlock's, AdGuard's): its own CSS rule, out
+// of the groups of hidden selectors, into *css; false for a plain selector.
+static bool styleRule(const QString &selector, QString *css)
+{
+    static const QRegularExpression style(QSL("^(.+):style\\((.+)\\)$"));
+    const auto m = style.match(selector);
+    if (!m.hasMatch())
+        return false;
+    css->append(m.captured(1) + QLatin1Char('{') + m.captured(2) + QL1S("}\n"));
+    return true;
 }
 
 // « Fuyō »: the domain rules for the host and each of its parent domains (a.b.ex.com, b.ex.com,
@@ -119,7 +132,7 @@ QString AdBlockMatcher::elementHidingRules() const
 
 QString AdBlockMatcher::elementHidingRulesForDomain(const QString &domain) const
 {
-    QString rules;
+    QString rules, styles; // « Fuyō »: styles
     int addedRulesCount = 0;
     int count = m_domainRestrictedCssRules.count();
 
@@ -128,6 +141,8 @@ QString AdBlockMatcher::elementHidingRulesForDomain(const QString &domain) const
         if (!rule->matchDomain(domain))
             continue;
 
+        if (styleRule(rule->cssSelector(), &styles)) // « Fuyō »
+            continue;
         if (Q_UNLIKELY(addedRulesCount == 1000)) {
             rules.append(rule->cssSelector());
             rules.append(QL1S("{display:none !important;}\n"));
@@ -144,7 +159,7 @@ QString AdBlockMatcher::elementHidingRulesForDomain(const QString &domain) const
         rules.append(QL1S("{display:none !important;}\n"));
     }
 
-    return rules;
+    return rules + styles;
 }
 
 QString AdBlockMatcher::elementRemoveRulesForDomain(const QString& domain) const
@@ -254,6 +269,7 @@ void AdBlockMatcher::update(const QVector<AdBlockRule*> &allRules)
     // So let's split it by 1000 selectors...
     int hidingRulesCount = 0;
 
+    QString styles; // « Fuyō »
     QHashIterator<QString, const AdBlockRule*> it(cssRulesHash);
     while (it.hasNext()) {
         it.next();
@@ -261,6 +277,8 @@ void AdBlockMatcher::update(const QVector<AdBlockRule*> &allRules)
 
         if (rule->isDomainRestricted()) {
             m_domainRestrictedCssRules.append(rule);
+        }
+        else if (styleRule(rule->cssSelector(), &styles)) { // « Fuyō »
         }
         else if (Q_UNLIKELY(hidingRulesCount == 1000)) {
             m_elementHidingRules.append(rule->cssSelector());
@@ -277,6 +295,7 @@ void AdBlockMatcher::update(const QVector<AdBlockRule*> &allRules)
         m_elementHidingRules = m_elementHidingRules.left(m_elementHidingRules.size() - 1);
         m_elementHidingRules.append(QL1S("{display:none !important;} "));
     }
+    m_elementHidingRules.append(styles); // « Fuyō »
 }
 
 void AdBlockMatcher::clear()

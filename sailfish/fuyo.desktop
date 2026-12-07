@@ -1,7 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=Fuyō
-Comment=Web browser, after KDE's Falkon
+Comment=Web browser, built on KDE Falkon's code
+Comment[fr]=Navigateur web, construit sur le code de Falkon de KDE
+Comment[ja]=KDE Falkon のコードで作られたウェブブラウザ
 Icon=fuyo
 Exec=/usr/bin/fuyo %U
 MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;

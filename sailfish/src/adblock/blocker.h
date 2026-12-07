@@ -27,6 +27,8 @@ class QWebEngineUrlRequestInfo;
 class AdBlocker : public QObject
 {
     Q_OBJECT
+    // Each list's state, by its URL: {updated (its file's date), rules (read), fetching, error}.
+    Q_PROPERTY(QVariantMap lists READ lists NOTIFY listsChanged)
 public:
     AdBlocker(const QString &dir, const QVariantMap &settings, QObject *parent = nullptr);
     ~AdBlocker() override;
@@ -42,6 +44,15 @@ public:
     // A new window the page opens: true when a $popup rule blocks it (Falkon's
     // AdBlockPlugin::newWindowRequested()).
     Q_INVOKABLE bool popupBlocked(const QUrl &page, const QUrl &url);
+    QVariantMap lists() const { return m_lists; }
+    Q_INVOKABLE void update(); // every list switched on, fetched again now
+    // My rules (Falkon's Custom Rules): one rule per line in <data>/adblock/custom.txt, read with
+    // the lists; at first the smart banners' ("get our app") fix for every site.
+    Q_INVOKABLE QString customRules() const;
+    Q_INVOKABLE void setCustomRules(const QString &text);
+
+signals:
+    void listsChanged();
 
 private:
     struct Rules {
@@ -50,9 +61,10 @@ private:
         QString genericCss; // the script of the rules for every site, made once
         ~Rules();
     };
-    bool read(Rules *r, const QString &path, int gen) const;
+    bool read(Rules *r, const QString &path, int gen, bool header = true) const;
     void loadSoon();
-    void fetch(const QString &name, const QUrl &url);
+    void fetch(const QString &url);
+    void note(const QString &url, const QVariantMap &change); // into m_lists
     bool allowed(const QUrl &page) const; // under m_mutex
     static QString fileName(const QString &url);
 
@@ -67,6 +79,7 @@ private:
     QMutex m_mutex;            // guards m_rules and m_allowed
     Rules *m_rules = nullptr;
     QStringList m_allowed;     // the sites left alone
+    QVariantMap m_lists;       // lists()
 };
 
 // The abp-resource: scheme (Falkon's AdBlockResourceSchemeHandler): the blank files a rewrite

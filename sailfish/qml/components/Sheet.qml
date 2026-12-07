@@ -4,7 +4,10 @@ import Sailfish.Silica 1.0
 // A sheet over the page's foot: an optional message, then rows (text, action, an optional
 // icon before the text). A tap
 // outside, or Back, closes it. open(message, rows, footer): footer is a row of icon buttons
-// ({icon, action, highlighted}) over the rows, as the menu's.
+// ({icon, action, highlighted}) over the rows, as the menu's; a row highlighted: on; a row's
+// buttons ({icon, action}) at its end act and leave the sheet open; a row with checked: a switch
+// (Silica's light) at its end, as Jolla's browser menu; value: shown before its buttons; gap: a
+// space above it (a new group).
 Item {
     id: sheet
 
@@ -48,10 +51,22 @@ Item {
         width: parent.width
         height: column.height + Theme.paddingLarge
         y: sheet.opened ? parent.height - height : parent.height
-        Behavior on y { NumberAnimation { duration: 200; easing.type: Easing.OutQuad } }
+        Behavior on y { enabled: !swipe.active; NumberAnimation { duration: 200; easing.type: Easing.OutQuad } }
         color: "transparent"
         Glass { source: sheet.under; tone: light ? 0.6 : 0.65 }
         MouseArea { anchors.fill: parent } // a tap on the sheet stays there
+        // A swipe down takes it along and, past a quarter of its height, closes it; a handler, so
+        // it sees the touch the rows take, and takes it over once the finger moves.
+        DragHandler {
+            id: swipe
+            target: null
+            xAxis.enabled: false
+            onActiveTranslationChanged: if (active) panel.y = sheet.height - panel.height + Math.max(0, activeTranslation.y)
+            onActiveChanged: if (!active) {
+                if (panel.y > sheet.height - panel.height * 0.75) sheet.close()
+                panel.y = Qt.binding(function () { return sheet.opened ? sheet.height - panel.height : sheet.height })
+            }
+        }
 
         Column {
             id: column
@@ -84,26 +99,59 @@ Item {
             }
             Repeater {
                 model: sheet.rows
-                BackgroundItem {
+                Column {
                     width: column.width
-                    enabled: modelData.enabled !== false
-                    opacity: enabled ? 1 : Theme.opacityLow
-                    onClicked: { modelData.action(); sheet.close() }
-                    Icon {
-                        id: rowIcon
-                        x: Theme.horizontalPageMargin
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: !!modelData.icon
-                        source: modelData.icon || ""
-                        color: parent.highlighted ? pageStack.palette.highlightColor : Theme.primaryColor
-                    }
-                    Label {
-                        x: rowIcon.visible ? rowIcon.x + rowIcon.width + Theme.paddingLarge : Theme.horizontalPageMargin
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - x - Theme.horizontalPageMargin
-                        text: modelData.text
-                        truncationMode: TruncationMode.Fade
-                        color: parent.highlighted ? pageStack.palette.highlightColor : Theme.primaryColor
+                    Item { width: 1; height: modelData.gap ? Theme.paddingMedium : 0 }
+                    BackgroundItem {
+                        width: column.width
+                        enabled: modelData.enabled !== false
+                        opacity: enabled ? 1 : Theme.opacityLow
+                        onClicked: if (modelData.action) { modelData.action(); sheet.close() }
+                        Switch {
+                            id: rowSwitch
+                            visible: modelData.checked !== undefined
+                            anchors { right: parent.right; rightMargin: Theme.paddingMedium; verticalCenter: parent.verticalCenter }
+                            checked: !!modelData.checked
+                            automaticCheck: false
+                            highlighted: parent.highlighted
+                            onClicked: { modelData.action(); sheet.close() }
+                        }
+                        Icon {
+                            id: rowIcon
+                            x: Theme.horizontalPageMargin
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: !!modelData.icon
+                            source: modelData.icon || ""
+                            color: parent.highlighted || modelData.highlighted ? pageStack.palette.highlightColor : Theme.primaryColor
+                        }
+                        Label {
+                            x: rowIcon.visible ? rowIcon.x + rowIcon.width + Theme.paddingLarge : Theme.horizontalPageMargin
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: (rowValue.visible ? rowValue.x - Theme.paddingMedium : rowSwitch.visible ? rowSwitch.x
+                                    : rowButtons.width > 0 ? rowButtons.x : parent.width - Theme.horizontalPageMargin) - x
+                            text: modelData.text
+                            truncationMode: TruncationMode.Fade
+                            color: parent.highlighted || modelData.highlighted ? pageStack.palette.highlightColor : Theme.primaryColor
+                        }
+                        Label {
+                            id: rowValue
+                            visible: !!modelData.value
+                            anchors { right: rowButtons.width > 0 ? rowButtons.left : parent.right; rightMargin: Theme.paddingMedium; verticalCenter: parent.verticalCenter }
+                            text: modelData.value || ""
+                            color: pageStack.palette.highlightColor
+                        }
+                        Row {
+                            id: rowButtons
+                            anchors { right: parent.right; rightMargin: Theme.paddingMedium; verticalCenter: parent.verticalCenter }
+                            Repeater {
+                                model: modelData.buttons || []
+                                IconButton {
+                                    icon.source: modelData.icon
+                                    enabled: modelData.enabled !== false
+                                    onClicked: modelData.action()
+                                }
+                            }
+                        }
                     }
                 }
             }

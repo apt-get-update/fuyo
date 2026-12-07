@@ -1,5 +1,6 @@
 import QtQuick 6.4
 import Sailfish.Silica 1.0
+import "../components"
 
 // qmllint disable unqualified
 // The saved passwords (Falkon's AutoFill): a long press copies the name or password, or removes
@@ -21,7 +22,7 @@ Page {
         anchors.fill: parent
         contentHeight: column.height + Theme.paddingLarge
 
-        PullDownMenu {
+        Pulley {
             visible: page.logins.length > 0
             MenuItem {
                 text: qsTr("Remove all passwords")

@@ -1,6 +1,6 @@
 // Fuyō's data on the phone, in Falkon's own formats where Falkon has one, so the desktop and
 // the phone share them: bookmarks.json (Falkon's), the history table (Falkon's browsedata.db
-// schema), startpage.json (the Speed Dial: "[Folder] Name" titles, as Fuyō's startpage plugin).
+// schema), the Speed Dial as a bookmarks folder (as Fuyō's startpage plugin keeps it).
 // Falkon's search_engines table (same file), Falkon's settings rebuilt for the phone (fuyo.conf:
 // see defaults in store.cpp). All under ~/.local/share/dragon/fuyo. Store also ties the settings
 // to the web profile (user agent, cookies, downloads).
@@ -9,12 +9,14 @@
 #include <QHash>
 #include <QImage>
 #include <QMutex>
+#include <QNetworkCookie>
 #include <QObject>
 #include <QPointer>
 #include <QSqlDatabase>
 #include <QVariantList>
 #include <QWebEnginePermission>
 #include <atomic>
+#include <functional>
 
 class BookmarkItem;
 class Bookmarks;
@@ -28,6 +30,18 @@ class QNetworkAccessManager;
 class QQuickWebEngineProfile;
 class QQuickWebEngineDownloadRequest;
 
+// A page's scrolls inside a box of its own (a manga reader's), which the view's scrollPosition
+// does not see: on the web channel as external.extra.scroll (Store::autofillScripts' third).
+class ScrollJs : public QObject
+{
+    Q_OBJECT
+public:
+    using QObject::QObject;
+    Q_INVOKABLE void scrolled(int dy) { emit pageScrolled(dy); }
+signals:
+    void pageScrolled(int dy); // dy < -1e5: back at the top
+};
+
 class Store : public QObject
 {
     Q_OBJECT
@@ -36,7 +50,7 @@ class Store : public QObject
     Q_PROPERTY(QVariantList engines READ engines NOTIFY enginesChanged)
     Q_PROPERTY(QString searchUrl READ searchUrl NOTIFY enginesChanged)
     Q_PROPERTY(QVariantList dials READ dials NOTIFY dialsChanged)
-    Q_PROPERTY(QStringList dialOrder READ dialOrder NOTIFY dialsChanged)
+    Q_PROPERTY(QStringList dialUrls READ dialUrls NOTIFY dialsChanged)
     Q_PROPERTY(QString dataDir READ dataDir CONSTANT)
     Q_PROPERTY(QObject *webChannel READ webChannel CONSTANT) // a QQmlWebChannel
     Q_PROPERTY(QObject *greasemonkey READ greasemonkey CONSTANT) // Falkon's GM_Manager: user scripts
@@ -54,11 +68,17 @@ public:
     // The web profile, once: its user agent, cookie filter and downloads follow the settings.
     void attach(QQuickWebEngineProfile *profile);
     Q_INVOKABLE void clearSiteData(); // cookies and cache, now
+    // Clear (Falkon's Clear recent history): since (ms since 1970; 0: everything) for history and
+    // cookies (an older cookie's date is not known: only those set since the app started),
+    // the cache always whole (the engine clears no part of it).
+    Q_INVOKABLE void clear(qint64 since, bool history, bool cookies, bool cache);
     void atExit(); // as the app ends: bookmarks written, and the clear-on-exit setting's work
 
     // For the request interceptor (in Qt 6.8, on the GUI thread).
     struct Io {
-        QString invidious;
+        QHash<QString, QString> redirects; // host -> site
+        QStringList desktopSites;          // hosts asked for their desktop pages
+        QByteArray desktopAgent;
     };
     Io io() const;
 
@@ -83,13 +103,22 @@ public:
     // shortcut and words ("w kyoto"), else a search.
     Q_INVOKABLE QString urlFor(const QString &text) const;
 
-    QVariantList dials() const { return m_dials; }
-    // The top level's order, as the desktop's startpage plugin keeps it: "f:Folder", "u:url".
-    QStringList dialOrder() const { return m_dialOrder; }
+    // The Speed Dial: the bookmarks' "Speed Dial" folder (Bookmarks Menu), as Vivaldi keeps it;
+    // dials [{url, name}] and folders [{name, dials}] in its order; dialUrls all its addresses.
+    QVariantList dials() const;
+    QStringList dialUrls() const;
     Q_INVOKABLE bool hasDial(const QString &url) const;
     Q_INVOKABLE void addDial(const QString &url, const QString &title);
     Q_INVOKABLE void removeDial(const QString &url);
-    Q_INVOKABLE void setDialTitle(const QString &url, const QString &title);
+    // A dial ("u:url") or a top-level folder ("f:Name") moved to a row of its own folder (the
+    // rows as they are once it is out of its place).
+    Q_INVOKABLE void moveDial(const QString &key, int row);
+    // Folders (one level): a new one from two dials, in the first's place; a dial into one; a
+    // dial out to the top level, after its folder. A folder left with one dial goes, that one
+    // coming out in its place.
+    Q_INVOKABLE void makeFolder(const QString &target, const QString &dragged, const QString &name);
+    Q_INVOKABLE void joinFolder(const QString &url, const QString &folder);
+    Q_INVOKABLE void leaveFolder(const QString &url);
     Q_INVOKABLE QString dialThumb(const QString &url) const; // its icon's file, empty when none yet
     Q_INVOKABLE void saveThumb(const QString &url, const QString &tmpPath);
     // A tab's picture, kept for the next start: its file path (empty when none yet, unless
@@ -107,6 +136,11 @@ public:
     Q_INVOKABLE void addBookmarkFolder(const QString &ref, const QString &title);
     Q_INVOKABLE void moveBookmark(const QString &ref, const QString &folderRef);
     Q_INVOKABLE QVariantList searchBookmarks(const QString &text, int limit) const;
+    // Falkon's HTML bookmarks (the browsers' common format), as its Bookmarks Manager: an import
+    // goes into "HTML Import" under Unsorted; an export writes them all to the downloads folder
+    // (the file's path, "" on failure).
+    Q_INVOKABLE bool importBookmarks(const QString &path);
+    Q_INVOKABLE QString exportBookmarks();
 
     Q_INVOKABLE void visit(const QString &url, const QString &title);
     Q_INVOKABLE QVariantList history(const QString &text, int limit) const; // newest first
@@ -135,8 +169,8 @@ public:
     // 2 never on this site, 0 not now. fillScript(): the script that fills the page's form.
     QObject *webChannel() const;
     QObject *greasemonkey() const;
-    // Falkon's web channel setup and form observer, for every page and frame (fuyo.qml puts
-    // them in the web profile, in the application's script world).
+    // Falkon's web channel setup and form observer, and the boxes' scrolls (ScrollJs), for every
+    // page and frame (fuyo.qml puts them in the web profile, in the application's script world).
     Q_INVOKABLE QStringList autofillScripts() const;
     Q_INVOKABLE void answerPassword(int answer);
     Q_INVOKABLE QString fillScript(const QString &url);
@@ -149,9 +183,18 @@ public:
     // A small picture's (the favicon's) most present vivid colour as #rrggbb, "" when none:
     // the desktop Tint plugin's dominant(), after Ryūgin's.
     Q_INVOKABLE QString dominant(const QImage &image) const;
+    // A site's colour at once, before its page has loaded: the one it had last (by host, in
+    // fuyo.conf's SiteColours), else its icon fetched as loading starts (siteColourFound).
+    Q_INVOKABLE QString siteColour(const QString &host) const;
+    Q_INVOKABLE void keepSiteColour(const QString &host, const QString &colour);
+    Q_INVOKABLE void fetchSiteColour(const QString &url);
 
     // Certificates the user let through, by host (Falkon's IgnoredSslHosts).
     Q_INVOKABLE bool sslAllowed(const QString &host) const;
+    // Desktop pages for one site (the desktopSites setting: hosts, no "www."; the others get the
+    // phone's pages): the interceptor's user agent, and desktopScript() for the
+    // page's own scripts (navigator.userAgent...), "" with no such site.
+    Q_INVOKABLE QString desktopScript() const;
     Q_INVOKABLE void allowSsl(const QString &host);
 
 public slots:
@@ -162,10 +205,12 @@ public slots:
     Q_SCRIPTABLE void cancelTransfer(int id);
 
 signals:
+    void siteColourFound(const QString &host, const QString &colour);
     void openRequested(const QString &url);
     void downloadStarted(const QString &name);
     void historyFound(const QString &text, const QVariantList &rows);
     void settingsChanged();
+    void pageScrolled(int dy); // ScrollJs
     void enginesChanged();
     void suggestions(const QString &text, const QStringList &completions);
     void engineAdded(const QString &name);
@@ -180,7 +225,7 @@ private:
     void loadDials();
     void fetchDialIcons();
     void fetchDialIcon(const QString &dial);
-    void saveDials();
+    void fetchIcon(const QString &url, const std::function<void(const QImage &)> &done);
     BookmarkItem *bookmarkAt(const QString &ref) const;
     void loadEngines();
     bool hasEngine(const QString &name) const;
@@ -202,8 +247,6 @@ private:
     mutable QMutex m_ioLock;
     Io m_io;
     std::atomic<int> m_cookies{0}; // 0 all, 1 no third-party, 2 none
-    QVariantList m_dials;      // [{url, title}]
-    QStringList m_dialOrder;
     QNetworkAccessManager *m_iconNet = nullptr;
     bool m_iconsDue = false; // a dialsChanged() on its way for the icons fetched
     Bookmarks *m_bookmarks = nullptr;
@@ -216,5 +259,10 @@ private:
     struct PendingLogin;
     PendingLogin *m_login = nullptr;
     void loadSiteCookies();
+    BookmarkItem *speedDial() const;
+    BookmarkItem *dialItem(const QString &key) const;
+    void placeDial(BookmarkItem *item, BookmarkItem *parent, int row);
+    void dissolve(BookmarkItem *folder);
+    QList<QPair<QNetworkCookie, qint64>> m_cookieTimes; // the cookies set since the app started, and when (clear())
     QHash<QString, int> m_siteCookies; // server → Falkon's permission, for the cookie filter (the engine's thread)
 };

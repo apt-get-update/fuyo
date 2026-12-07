@@ -8,6 +8,7 @@ dist/
 /sailfish/fuyo
 /sailfish/.moc/
 /sailfish/.obj/
+/sailfish/translations/*.qm
 /sailfish/.root/
 /sailfish/RPMS/
 /sailfish/.rpmbuild/

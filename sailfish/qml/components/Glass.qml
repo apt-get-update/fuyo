@@ -12,6 +12,7 @@ SilicaItem {
 
     property Item source // what is under the glass (never the glass's own parent)
     property real tone: light ? 0.35 : 0.4
+    property real contrast: 0 // below 0: the page's text under it flattens into colour (the address)
     readonly property bool light: Theme.colorScheme === Theme.DarkOnLight
 
     anchors.fill: parent
@@ -45,6 +46,7 @@ SilicaItem {
         blurEnabled: true
         blur: 1.0
         blurMax: 64
+        contrast: glass.contrast
     }
     Rectangle {
         anchors.fill: parent

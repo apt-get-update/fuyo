@@ -20,6 +20,13 @@ Page {
                                   ? Screen.topCutout.height + 2 : 0
 
     function view(i) { return views.itemAt(i) }
+    // The page scrolled (its own scroll, or a box's: a manga reader's): down hides the bar, up
+    // (or back at the top) shows it.
+    function scrolled(dy) {
+        if (dy < -12) barShown = true
+        else if (dy > 12) barShown = false
+    }
+    Connections { target: store; function onPageScrolled(dy) { page.scrolled(dy) } } // qmllint disable unqualified
     function load(text, newTab) {
         var u = store.urlFor(text) // qmllint disable unqualified
         entry.close()
@@ -34,7 +41,7 @@ Page {
     function dialMenu(url, name, folder) {
         var rows = []
         if (folder !== "") rows.push({ icon: "image://theme/icon-m-back", text: qsTr("Out of %1").arg(folder),
-                                       action: function () { store.setDialTitle(url, name) } }) // qmllint disable unqualified
+                                       action: function () { store.leaveFolder(url) } }) // qmllint disable unqualified
         rows.push({ icon: "image://theme/icon-m-remove", text: qsTr("Remove from Speed Dial"), action: function () {
             remorse.execute(qsTr("Removing %1").arg(name), function () { store.removeDial(url) }) // qmllint disable unqualified
         } })
@@ -48,6 +55,8 @@ Page {
     // sites' own swipes took it); Silica's back is the bar's.
     backNavigation: false
     Component.onCompleted: app.browser = page
+    // Turned either way: the bar shows, then hides as the page scrolls down, as ever.
+    onIsLandscapeChanged: barShown = true
 
     // The page under the bar and the sheet: their glass blurs it.
     Item {
@@ -62,10 +71,7 @@ Page {
                 first: model.url
                 lazy: model.lazy
                 anchors.fill: parent
-                onScrolled: function (dy) {
-                    if (dy < -1e5 || dy < -12) page.barShown = true
-                    else if (dy > 12) page.barShown = false
-                }
+                onScrolled: function (dy) { page.scrolled(dy) }
                 onMenuFor: function (r) { page.linkMenu(r) }
                 onDialog: function (r) { page.jsDialog(r) }
                 onPermission: function (r) { page.askPermission(r) }
@@ -255,10 +261,21 @@ Page {
         }
     }
 
-    function openMenu() {
+    function openMenu(zoomNow) { // zoomNow: this site's zoom just set (it is saved a moment later)
         var w = page.web, u = w && !page.empty ? w.url.toString() : "", t = w ? w.title : ""
         var marked = u !== "" && store.isBookmarked(u) // qmllint disable unqualified
         var host = u.replace(/^\w+:\/\//, "").replace(/[\/:?#].*$/, "").replace(/^www\./, "")
+        var desktops = store.settings.desktopSites, desktop = desktops.indexOf(host) >= 0 // qmllint disable unqualified
+        // This site's zoom: a step along Falkon's levels; the default zoom again: the site's own goes.
+        var levels = store.zoomLevels(), base = store.settings.zoom // qmllint disable unqualified
+        var zooms = levels.concat(levels.indexOf(base) < 0 ? [base] : []).sort(function (a, b) { return a - b })
+        var zoom = zoomNow || (u !== "" ? (store.siteAttributes(u).zoom || base) : base) // qmllint disable unqualified
+        var step = function (up) {
+            var next = up ? zooms.filter(function (z) { return z > zoom })[0] : zooms.filter(function (z) { return z < zoom }).pop()
+            if (next === undefined) return
+            store.setSiteOption(u, "zoom_level", next === base ? -1 : levels.indexOf(next)) // qmllint disable unqualified
+            page.openMenu(next) // the row shows the new zoom
+        }
         sheet.open("", [
             { icon: "image://theme/icon-m-search-on-page", text: qsTr("Find in page"), enabled: u !== "", action: function () { page.finding = true } },
             { icon: u !== "" && store.hasDial(u) ? "image://theme/icon-m-remove" : "image://theme/icon-m-add-to-grid", // qmllint disable unqualified
@@ -267,7 +284,15 @@ Page {
                   if (store.hasDial(u)) { store.removeDial(u); Notices.show(qsTr("Removed from Speed Dial")) } // qmllint disable unqualified
                   else { store.addDial(u, t); w.keepIcon(); Notices.show(qsTr("Added to Speed Dial")) } // qmllint disable unqualified
               } },
-            { icon: "image://theme/icon-m-favorite", text: qsTr("Bookmarks"), action: function () { pageStack.push(Qt.resolvedUrl("BookmarksPage.qml")) } },
+            // This site's desktop pages: a switch, its light at the end, as Jolla's browser menu.
+            { icon: "image://theme/icon-m-computer", text: qsTr("Desktop site"), checked: desktop, enabled: u !== "", action: function () {
+                  store.set("desktopSites", desktop ? desktops.filter(function (d) { return d !== host }) : desktops.concat([host])) // qmllint disable unqualified
+                  w.reload()
+              } },
+            { icon: "image://theme/icon-m-scale", text: qsTr("Zoom"), value: zoom + " %", enabled: u !== "",
+              buttons: [{ icon: "image://theme/icon-m-remove", enabled: zoom > zooms[0], action: function () { step(false) } },
+                        { icon: "image://theme/icon-m-add", enabled: zoom < zooms[zooms.length - 1], action: function () { step(true) } }] },
+            { icon: "image://theme/icon-m-favorite", text: qsTr("Bookmarks"), gap: true, action: function () { pageStack.push(Qt.resolvedUrl("BookmarksPage.qml")) } },
             { icon: "image://theme/icon-m-history", text: qsTr("History"), action: function () { pageStack.push(Qt.resolvedUrl("HistoryPage.qml")) } },
             { icon: "image://theme/icon-m-setting", text: qsTr("Settings"), action: function () { pageStack.push(Qt.resolvedUrl("SettingsPage.qml")) } }
         ].concat(w && u !== "" ? w.searchLinks.filter(function (l) {

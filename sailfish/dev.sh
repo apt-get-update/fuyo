@@ -17,6 +17,7 @@ fi
 . /etc/locale.conf 2>/dev/null; export LANG
 # Its own data and cache, apart from the installed app's (tests never touch the user's).
 export XDG_DATA_HOME=$D/home/data XDG_CACHE_HOME=$D/home/cache
+export KEEL_SAILFISHAPP_DATADIR=$D # its own translations/, not the installed app's
 export QT_FORCE_STDERR_LOGGING=1 FUYO_QML=$D/qml FUYO_URL=$1 FUYO_BUS=dragon.fuyo.dev
 [ -n "$PERF" ] && export FUYO_PERF=1 # PERF=1 dev.sh ...: the slow frames logged
 [ -n "$2" ] && export FUYO_SHOT=/tmp/fuyo-shot.png FUYO_SHOT_AT=$2 FUYO_QUIT_AT=$3 && rm -f /tmp/fuyo-shot.png

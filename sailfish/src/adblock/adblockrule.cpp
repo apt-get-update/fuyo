@@ -499,6 +499,15 @@ void AdBlockRule::parseFilter()
         m_isException = parsedLine.at(pos + 1) == QL1C('@');
         m_matchString = parsedLine.mid(m_isException ? pos + 3 : pos + 2);
 
+        // « Fuyō »: uBlock's and AdGuard's own selectors (scriptlets, procedural ones) left out:
+        // the engine cannot read them, and one in a group of selectors drops the whole group.
+        // Their :style() stays (AdBlockMatcher puts it apart).
+        static const QRegularExpression procedural(QSL("^\\+js\\(|:(has-text|contains|upward|nth-ancestor|xpath|remove|remove-attr|"
+                                                       "remove-class|matches-css(-before|-after)?|matches-attr|matches-prop|"
+                                                       "matches-path|matches-media|min-text-length|watch-attr|others|if|if-not|-abp-[a-z-]+)\\("));
+        if (m_matchString.contains(procedural))
+            m_isInternalDisabled = true;
+
         // CSS rule cannot have more options -> stop parsing
         return;
     }

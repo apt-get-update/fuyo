@@ -31,6 +31,9 @@ AdBlocker::AdBlocker(const QString &dir, const QVariantMap &settings, QObject *p
     , m_net(new QNetworkAccessManager(this))
 {
     QDir().mkpath(m_dir);
+    if (!QFile::exists(m_dir + "/custom.txt"))
+        setCustomRules("! A site's \"get our app\" banner, and the room it keeps at the top\n"
+                       "##.smartbanner\n##html.smartbanner-show:style(margin-top: 0 !important)\n");
     configure(settings);
 }
 
@@ -74,8 +77,10 @@ void AdBlocker::configure(const QVariantMap &settings)
     bool stale = false;
     for (const QString &url : std::as_const(m_urls)) {
         const QFileInfo f(m_dir + "/" + fileName(url));
+        if (f.exists())
+            note(url, {{"updated", f.lastModified()}});
         if (!f.exists() || f.lastModified().daysTo(QDateTime::currentDateTime()) >= 4) {
-            fetch(fileName(url), QUrl(url));
+            fetch(url);
             stale = true;
         }
     }
@@ -83,20 +88,59 @@ void AdBlocker::configure(const QVariantMap &settings)
         loadSoon();
 }
 
-void AdBlocker::fetch(const QString &name, const QUrl &url)
+void AdBlocker::update()
+{
+    for (const QString &url : std::as_const(m_urls))
+        if (!m_lists.value(url).toMap().value("fetching").toBool())
+            fetch(url);
+}
+
+QString AdBlocker::customRules() const
+{
+    QFile f(m_dir + "/custom.txt");
+    return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+}
+
+void AdBlocker::setCustomRules(const QString &text)
+{
+    QSaveFile f(m_dir + "/custom.txt");
+    if (f.open(QIODevice::WriteOnly) && f.write(text.toUtf8()) >= 0 && f.commit() && m_rules)
+        loadSoon(); // not at start: configure() reads them
+}
+
+void AdBlocker::note(const QString &url, const QVariantMap &change)
+{
+    QVariantMap l = m_lists.value(url).toMap();
+    l.insert(change);
+    m_lists[url] = l;
+    emit listsChanged();
+}
+
+void AdBlocker::fetch(const QString &url)
 {
     ++m_pending;
-    QNetworkReply *reply = m_net->get(QNetworkRequest(url));
-    connect(reply, &QNetworkReply::finished, this, [this, reply, name] {
+    note(url, {{"fetching", true}, {"error", ""}});
+    QNetworkReply *reply = m_net->get(QNetworkRequest(QUrl(url)));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, url] {
         reply->deleteLater();
         const QByteArray data = reply->readAll();
-        if (reply->error() != QNetworkReply::NoError || !data.startsWith("[Adblock")) {
-            qWarning("adblock: %s: %s", qPrintable(name), qPrintable(reply->errorString()));
-        } else {
-            QSaveFile f(m_dir + "/" + name);
+        QString error;
+        // « Fuyō »: uBlock's and AdGuard's lists start with a comment ("! Title:"), not "[Adblock"
+        if (reply->error() != QNetworkReply::NoError)
+            error = reply->errorString();
+        else if (!(data.startsWith("[Adblock") || data.startsWith("!")))
+            error = tr("not an AdBlock list");
+        else {
+            QSaveFile f(m_dir + "/" + fileName(url));
             if (f.open(QIODevice::WriteOnly) && f.write(data) == data.size() && f.commit())
                 m_fetched = true;
+            else
+                error = f.errorString();
         }
+        if (!error.isEmpty())
+            qWarning("adblock: %s: %s", qPrintable(url), qPrintable(error));
+        note(url, error.isEmpty() ? QVariantMap{{"fetching", false}, {"updated", QDateTime::currentDateTime()}}
+                                  : QVariantMap{{"fetching", false}, {"error", error}});
         if (--m_pending == 0 && m_fetched) {
             m_fetched = false;
             loadSoon();
@@ -110,11 +154,19 @@ void AdBlocker::loadSoon()
     const int gen = ++m_gen;
     QThread *t = QThread::create([this, gen, urls = m_urls] {
         auto *r = new Rules;
-        for (const QString &url : urls)
+        QVariantMap counts; // url -> its rules
+        for (const QString &url : urls) {
+            const qsizetype before = r->all.size();
             if (!read(r, m_dir + "/" + fileName(url), gen)) {
                 delete r; // a newer read, or the app ends
                 return;
             }
+            counts[url] = qint64(r->all.size() - before);
+        }
+        if (!read(r, m_dir + "/custom.txt", gen, false)) { // My rules
+            delete r;
+            return;
+        }
         r->matcher.update(r->all);
         if (!r->matcher.elementHidingRules().isEmpty())
             r->genericCss = AdBlockScripts::setCss(r->matcher.elementHidingRules());
@@ -125,6 +177,10 @@ void AdBlocker::loadSoon()
                 qInfo("adblock: %lld rules", qint64(r->all.size()));
                 old = m_rules;
                 m_rules = r;
+                QMetaObject::invokeMethod(this, [this, counts] {
+                    for (auto it = counts.begin(); it != counts.end(); ++it)
+                        note(it.key(), {{"rules", it.value()}});
+                }, Qt::QueuedConnection);
             }
         }
         delete old; // out of the lock: the pages' requests never wait on it
@@ -135,13 +191,14 @@ void AdBlocker::loadSoon()
     t->start(QThread::LowPriority);
 }
 
-bool AdBlocker::read(Rules *r, const QString &path, int gen) const
+bool AdBlocker::read(Rules *r, const QString &path, int gen, bool header) const
 {
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly))
         return true;
     QTextStream in(&f);
-    in.readLine(); // [Adblock Plus 2.0]
+    if (header)
+        in.readLine(); // [Adblock Plus 2.0]
     while (!in.atEnd()) {
         if (gen != m_gen)
             return false;

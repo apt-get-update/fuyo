@@ -70,9 +70,25 @@ ApplicationWindow {
         }
     }
 
-    // Desktop sites switched: the page on screen asks again, with the new user agent.
-    readonly property bool _desktop: store.settings.desktop // qmllint disable unqualified
-    on_DesktopChanged: if (browser && browser.web && !browser.empty) browser.web.reload()
+    // Sites asked for their desktop pages (the page menu): their scripts see the desktop too.
+    property var _desktopScript: null
+    readonly property var _desktopSites: store.settings.desktopSites // qmllint disable unqualified
+    on_DesktopSitesChanged: _desktopPages()
+    function _desktopPages() {
+        var scripts = WebEngine.defaultProfile.userScripts
+        if (_desktopScript) scripts.remove(_desktopScript)
+        _desktopScript = null
+        var source = store.desktopScript() // qmllint disable unqualified
+        if (source === "") return
+        var s = WebEngine.script()
+        s.name = "desktop"
+        s.sourceCode = source
+        s.injectionPoint = WebEngineScript.DocumentCreation
+        s.worldId = WebEngineScript.MainWorld
+        s.runsOnSubFrames = true
+        scripts.insert(s)
+        _desktopScript = s
+    }
 
     function openTab(url, background, lazy) {
         // A restored tab shows its picture from the last time (Store::tabThumb()).
@@ -113,6 +129,7 @@ ApplicationWindow {
     Component.onCompleted: {
         _toward(true)
         _refuseBanners()
+        _desktopPages()
         // At start, as the settings say: the last session's tabs, or the Speed Dial; a link from
         // another app in a new tab over them.
         var last = store.session() // qmllint disable unqualified
@@ -123,8 +140,8 @@ ApplicationWindow {
         _restored = true
         // Falkon's web channel and form observer in every page (passwords).
         var sources = store.autofillScripts() // qmllint disable unqualified
-        var names = ["_falkon_webchannel", "_falkon_autofill"]
-        var points = [WebEngineScript.DocumentCreation, WebEngineScript.DocumentReady]
+        var names = ["_falkon_webchannel", "_falkon_autofill", "_fuyo_scroll"]
+        var points = [WebEngineScript.DocumentCreation, WebEngineScript.DocumentReady, WebEngineScript.DocumentReady]
         for (var i = 0; i < sources.length; ++i) {
             var script = WebEngine.script()
             script.name = names[i]

@@ -34,6 +34,13 @@ fi
 
 # moc and the compiler on every core, each file again only when it or a header it reads
 # changed (-MMD's .d files); a change of flags builds everything again.
+# The translations (Falkon's, Jolla's browser's and Ryūgin's words, then Fuyō's own, drafts left
+# "unfinished" until checked in Linguist, shipped meanwhile): after a
+# change to the texts, lupdate qml src -ts translations/fuyo-fr.ts translations/fuyo-ja.ts
+for t in translations/fuyo-*.ts; do
+    [ "$t" -nt "${t%.ts}.qm" ] && lrelease -silent "$t" -qm "${t%.ts}.qm"
+done
+
 J=$(nproc)
 mkdir -p .moc .obj
 heads=$(grep -l Q_OBJECT src/*.h src/*/*.h src/*/*/*.h) # every class with signals or QML calls
@@ -49,7 +56,8 @@ inc="-I$Q -I$W/usr/include/qt6 -I$K/usr/include/keel/sailfishapp -Isrc"
 for d in src/*/ src/*/*/; do inc="$inc -I$d"; done
 for m in QtCore QtGui QtQml QtQuick QtDBus QtSql QtNetwork QtConcurrent; do inc="$inc -I$Q/$m"; done
 for m in QtWebEngineQuick QtWebEngineCore QtWebChannel QtWebChannelQuick; do inc="$inc -I$W/usr/include/qt6/$m"; done
-CXX="aarch64-linux-gnu-g++ --sysroot=$S -std=c++17 -O2 -fPIC -Wno-psabi -Wno-sfinae-incomplete $inc"
+V=$(sed -n 's/^Version: *//p' fuyo.spec) # the About's version
+CXX="aarch64-linux-gnu-g++ --sysroot=$S -std=c++17 -O2 -fPIC -Wno-psabi -Wno-sfinae-incomplete -DFUYO_VERSION=\"$V\" $inc"
 [ "$(cat .obj/flags 2>/dev/null)" = "$CXX" ] || { rm -f .obj/*; echo "$CXX" > .obj/flags; }
 stale() { # $1 the object: missing, or older than a file its .d names
     [ -e "$1" ] && [ -e "${1%.o}.d" ] || return 0
@@ -84,12 +92,15 @@ if [ "$1" = rpm ] || [ "$1" = install ]; then
     [ "$1" = install ] || exit 0
     [ -n "$2" ] || { echo "usage: $0 install PHONE" >&2; exit 1; }
     scp "$rpm" "$2:"
+    # Fuyō closed first (its files changed under it, the home screen crashed with it), waited
+    # for up to 5 s (the phone has pgrep, no pkill).
+    ssh "$2" 'p=$(pgrep -f "^/usr/bin/fuyo") && kill $p && for i in 1 2 3 4 5 6 7 8 9 10; do
+        pgrep -f "^/usr/bin/fuyo" >/dev/null || break; sleep 0.5; done' || true
     # Chum and its testing repo (QtWebEngine 6.8) for the phone's own release, once (as Ryūgin).
     ssh -t "$2" "devel-su sh -c '. /etc/os-release; r=\$(echo \$VERSION_ID | cut -d. -f1,2)_aarch64
         ssu lr | grep -q chum:/testing/\$r/ || { ssu ar chum https://repo.sailfishos.org/obs/sailfishos:/chum/\$r/
             ssu ar chum-testing https://repo.sailfishos.org/obs/sailfishos:/chum:/testing/\$r/; pkcon -y refresh; }
         pkcon -y install-local $(basename "$rpm")'"
-    ssh "$2" 'pkill -f "^/usr/bin/fuyo"' || true
     # The package copied over stays in the phone's home: asked, then gone.
     printf 'Remove %s from %s? [Y/n] ' "$(basename "$rpm")" "$2"
     read -r a
@@ -98,7 +109,7 @@ if [ "$1" = rpm ] || [ "$1" = install ]; then
 fi
 
 [ -n "$1" ] || exit 0
-tar cf - fuyo qml data imports dev.sh | ssh "$1" 'rm -rf fuyo-dev/qml fuyo-dev/data && mkdir -p fuyo-dev && tar xf - -C fuyo-dev'
+tar cf - fuyo qml data imports translations/*.qm dev.sh | ssh "$1" 'rm -rf fuyo-dev/qml fuyo-dev/data && mkdir -p fuyo-dev && tar xf - -C fuyo-dev'
 # QtWebEngine for a phone without the package (pkcon install qt6-qtwebengine makes it moot).
 ssh "$1" '[ -e /usr/lib64/libQt6WebEngineQuick.so.6 ] || [ -e fuyo-dev/root/usr/lib64/libQt6WebEngineQuick.so.6 ]' ||
     tar cf - .root/usr/lib64 .root/usr/share/qt6/resources .root/usr/share/qt6/translations |

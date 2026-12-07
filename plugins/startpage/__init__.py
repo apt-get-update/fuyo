@@ -4,9 +4,12 @@
 # folder of both, onto « ‹ Speed Dial » to take it out of its folder. Right-click (Falkon's own
 # menu) a dial to edit its name and URL, refresh its preview (loaded off screen in your profile) or remove it (a dial also gets a new preview each time it loads in a tab); a folder to rename or
 # ungroup it.
-# Storage: each dial's folder is its title prefix "[Folder] Name" in Falkon's Speed Dial, so the
-# « Add to Speed Dial » button just works (new dials land at the top level); the top-level
-# order is startpage.json next to Falkon's extensions.ini.
+# Storage: the bookmarks' "Speed Dial" folder (Bookmarks Menu), as Vivaldi keeps it: its order
+# is the dials', its subfolders theirs (one level), so they are kept, edited, imported and
+# exported with the bookmarks. Falkon's own Speed Dial mirrors its addresses, so its « Add to
+# Speed Dial » button adds to the folder (new dials at the end) and its remove takes them out.
+# Before the folder: "[Folder] Name" titles in Falkon's Speed Dial and the top-level order in
+# startpage.json (next to extensions.ini), moved in once and left as they were.
 # Look: ~/.local/share/startpage/{colors.css,wallpaper.jpg}, kept by Noctalia (templates/startpage).
 # Tile size: Preferences > Extensions > Speed Dial > Settings.
 import base64
@@ -144,28 +147,86 @@ def stop_rendering():
     BUSY.clear()
 
 
+SD_TITLE = 'Speed Dial'
+
+
+def bookmarks():
+    return Falkon.MainApplication.instance().bookmarks()
+
+
+def new_item(kind, title, url=''):
+    item = Falkon.BookmarkItem(kind)
+    item.setTitle(title)
+    if url:
+        item.setUrl(QUrl(url))
+    KEEP.append(item)  # made here, owned by the bookmarks' tree: Python must never free it
+    return item
+
+
+KEEP = []
+
+
 class Store:
-    """Dials as [url, folder, name] in Falkon's order, plus the top-level order."""
+    """Dials as [url, folder, name] in the folder's order, plus the top-level order."""
 
     def __init__(self, path):
         self.path = path
+        self.mirrored = None  # the addresses last written to Falkon's Speed Dial
 
-    def top_order(self):
+    def folder(self):
+        for item in bookmarks().menuFolder().children():
+            if item.isFolder() and item.title() == SD_TITLE:
+                return item
+        return self.migrate()
+
+    def old_dials(self):
+        """Falkon's Speed Dial as it was: [url, folder, name], and startpage.json's order."""
         try:
             with open(self.path, encoding='utf-8') as f:
-                return json.load(f).get('top', [])
+                known = json.load(f).get('top', [])
         except (OSError, ValueError):
-            return []
-
-    def dials(self):
-        QMetaObject.invokeMethod(speed_dial(), 'saveSettings', Qt.DirectConnection)
+            known = []
+        sd = speed_dial()
+        if sd:
+            QMetaObject.invokeMethod(sd, 'saveSettings', Qt.DirectConnection)
         raw = Falkon.Settings().value('SpeedDial/pages', '') or ''
-        known = self.top_order()
         out = []
         for entry in raw.split('";'):
             if '"|' in entry:
                 url, title = entry.split('"|', 1)
                 out.append([url[5:], *split(html.unescape(title[7:]), known)])
+        return out, known
+
+    def migrate(self):
+        sd = new_item(Falkon.BookmarkItem.Folder, SD_TITLE)
+        bookmarks().addBookmark(bookmarks().menuFolder(), sd)
+        dials, known = self.old_dials()
+        keys = [k for k in known]
+        for u, f, _ in dials:
+            k = 'f:' + f if f else 'u:' + u
+            if k not in keys:
+                keys.append(k)
+        for k in keys:
+            if k.startswith('f:'):
+                inner = [d for d in dials if d[1] == k[2:]]
+                if inner:
+                    folder = new_item(Falkon.BookmarkItem.Folder, k[2:])
+                    bookmarks().addBookmark(sd, folder)
+                    for u, _, n in inner:
+                        bookmarks().addBookmark(folder, new_item(Falkon.BookmarkItem.Url, n, u))
+            else:
+                d = next((d for d in dials if d[0] == k[2:] and not d[1]), None)
+                if d:
+                    bookmarks().addBookmark(sd, new_item(Falkon.BookmarkItem.Url, d[2], d[0]))
+        return sd
+
+    def dials(self):
+        out = []
+        for item in self.folder().children():
+            if item.isUrl():
+                out.append([item.url().toString(), '', item.title()])
+            elif item.isFolder():
+                out += [[d.url().toString(), item.title(), d.title()] for d in item.children() if d.isUrl()]
         DIALS.clear()
         DIALS.update(d[0] for d in out)
         return out
@@ -177,21 +238,81 @@ class Store:
             k = 'f:' + folder if folder else 'u:' + url
             if k not in keys:
                 keys.append(k)
-        order = [k for k in self.top_order() if k in keys]
-        return order + [k for k in keys if k not in order]
+        return keys
 
     def save(self, dials, top):
-        def esc(s):
-            return s.replace('"', '&quot;').replace("'", '&apos;')
+        """The folder made to match: items moved (kept, with what the bookmarks know of them),
+        new ones added, the ones gone removed."""
+        for k in list(top):  # a folder left with one dial goes; that one comes out in its place
+            inner = [d for d in dials if k.startswith('f:') and d[1] == k[2:]]
+            if len(inner) == 1:
+                inner[0][1] = ''
+                top[top.index(k)] = 'u:' + inner[0][0]
+        b, sd = bookmarks(), self.folder()
+        items, folders = {}, {}
+        for item in list(sd.children()):
+            if item.isUrl():
+                items.setdefault(item.url().toString(), item)
+            elif item.isFolder():
+                folders.setdefault(item.title(), item)
+                for d in list(item.children()):
+                    if d.isUrl():
+                        items.setdefault(d.url().toString(), d)
+
+        def put(item, parent, row, title):
+            if item.title() != title:
+                item.setTitle(title)
+                b.changeBookmark(item)
+            if item.parent() is not None and item.parent() == parent and parent.children().index(item) == row:
+                return
+            if item.parent() is not None:
+                b.removeBookmark(item)
+            b.insertBookmark(parent, row, item)
+
+        row = 0
+        for k in top:
+            if k.startswith('f:'):
+                inner = [d for d in dials if d[1] == k[2:]]
+                if not inner:
+                    continue
+                folder = folders.pop(k[2:], None) or new_item(Falkon.BookmarkItem.Folder, k[2:])
+                put(folder, sd, row, k[2:])
+                row += 1
+                for r, (u, _, n) in enumerate(inner):
+                    put(items.pop(u, None) or new_item(Falkon.BookmarkItem.Url, n, u), folder, r, n)
+            else:
+                d = next((d for d in dials if d[0] == k[2:] and not d[1]), None)
+                if d:
+                    put(items.pop(d[0], None) or new_item(Falkon.BookmarkItem.Url, d[2], d[0]), sd, row, d[2])
+                    row += 1
+        for item in list(items.values()) + [f for f in folders.values() if not f.children()]:
+            b.removeBookmark(item)
+        self.mirror([d[0] for d in dials])
+
+    def mirror(self, urls):
+        """Falkon's own Speed Dial: the folder's addresses (its button then knows a dial)."""
+        sd = speed_dial()
+        if sd is None or urls == self.mirrored:
+            return
+        self.mirrored = list(urls)
+        names = {d[0]: d[2] for d in self.dials()}
         raw = ''.join('url:"%s"|title:"%s";' % (u.replace('"', '').replace("'", ''),
-                      esc('%s[%s] %s' % (MARK, f, n) if f else n)) for u, f, n in dials)
-        QMetaObject.invokeMethod(speed_dial(), 'changed', Qt.DirectConnection, Q_ARG(str, raw))
-        QMetaObject.invokeMethod(speed_dial(), 'saveSettings', Qt.DirectConnection)
-        live = set(self.top(dials))
-        tmp = self.path + '.tmp'  # written whole, then swapped in: a crash never leaves half a file
-        with open(tmp, 'w', encoding='utf-8') as f:
-            json.dump({'top': [k for k in top if k in live]}, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, self.path)
+                      names.get(u, u).replace('"', '&quot;').replace("'", '&apos;')) for u in urls)
+        QMetaObject.invokeMethod(sd, 'changed', Qt.DirectConnection, Q_ARG(str, raw))
+        QMetaObject.invokeMethod(sd, 'saveSettings', Qt.DirectConnection)
+
+    def falkon_changed(self):
+        """Falkon's Speed Dial changed (its button): a new address goes at the folder's end, one
+        gone leaves it."""
+        theirs = [u for u, _, _ in self.old_dials()[0]]
+        if theirs == self.mirrored:
+            return
+        dials = self.dials()
+        ours = [d[0] for d in dials]
+        names = {u: n for u, _, n in self.old_dials()[0]}
+        dials = [d for d in dials if d[0] in theirs] + [[u, '', names.get(u, u)] for u in theirs if u not in ours]
+        self.mirrored = theirs
+        self.save(dials, self.top(dials))
 
     def state(self):
         dials = self.dials()
@@ -367,6 +488,8 @@ class Handler(Falkon.ExtensionSchemeHandler):
             top = ['f:' + new if k == 'f:' + old else k for k in top]
         elif op == 'ungroup':
             name = arg('name')
+            if 'f:' + name not in top:  # gone already (its last dials out)
+                return
             at = top.index('f:' + name)
             top[at:at + 1] = ['u:' + u for u, f, _ in dials if f == name]
             for d in dials:
@@ -459,6 +582,14 @@ class StartPage(Falkon.PluginInterface, QtCore.QObject):
         self.handler = Handler(Store(os.path.join(settingsPath, 'startpage.json')))
         Falkon.MainApplication.instance().networkManager().registerExtensionSchemeHandler('startpage', self.handler)
         self.bridge = Bridge(self.handler)
+        store = self.handler.store
+        store.mirror([d[0] for d in store.dials()])  # the folder (made now if need be) into Falkon's own
+        sd = speed_dial()
+        self.unhook = lambda: None
+        if sd is not None:  # its « Add to Speed Dial » button: into the folder (a signal by name: not wrapped)
+            sig, fn = QtCore.SIGNAL('pagesChanged()'), lambda: store.falkon_changed()
+            QObject.connect(sd, sig, fn)
+            self.unhook = lambda: QObject.disconnect(sd, sig, fn)
         Falkon.ExternalJsObject.registerExtraObject('startpage', self.bridge)
         self.script = page_script()
         Falkon.MainApplication.instance().webProfile().scripts().insert(self.script)
@@ -523,6 +654,8 @@ class StartPage(Falkon.PluginInterface, QtCore.QObject):
         self.links.append((signal, fn))
 
     def cut(self):
+        self.unhook()
+        self.unhook = lambda: None
         for signal, fn in self.links:
             try:
                 signal.disconnect(fn)

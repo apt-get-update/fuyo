@@ -1,5 +1,5 @@
 // Every request passes here before it leaves (Chromium waits for the answer: keep it quick).
-// YouTube pages and embeds go to the Invidious instance, as the desktop redirect plugin does;
+// Sites open elsewhere by the redirects setting, as the desktop redirect plugin does;
 // then the ad blocker (Falkon's AdBlock core) has its say.
 #pragma once
 

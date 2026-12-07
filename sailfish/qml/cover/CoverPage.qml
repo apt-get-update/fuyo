@@ -1,7 +1,7 @@
 import QtQuick 6.4
 import Sailfish.Silica 1.0
 
-// The card: the current page's picture, a shade and its site's colour at the foot; one
+// The card: the current page's picture, its title on a shade and its site's colour at the foot; one
 // action: a new tab.
 CoverBackground {
     id: cover
@@ -33,6 +33,19 @@ CoverBackground {
             GradientStop { position: 0; color: "transparent" }
             GradientStop { position: 1; color: app.siteColor.a > 0 ? app.siteColor : Theme.rgba(Theme.highlightBackgroundColor, 0.5) }
         }
+    }
+    Label { // the page's title, short (its last part, the site's name after " - ", " | "..., left
+            // out; else its host), on the shade over the action
+        visible: cover.tab && cover.tab.url !== ""
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom
+                  margins: Theme.paddingLarge; bottomMargin: Theme.itemSizeSmall }
+        text: !cover.tab ? "" : cover.tab.title ? cover.tab.title.replace(/\s+[-|–—·:]\s+[^-|–—·:]*$/, "")
+                                                : cover.tab.url.replace(/^\w+:\/\/(www\.)?/, "").replace(/\/.*$/, "")
+        wrapMode: Text.Wrap
+        maximumLineCount: 2
+        elide: Text.ElideRight
+        font.pixelSize: Theme.fontSizeSmall
+        color: "white"
     }
     CoverPlaceholder {
         visible: !cover.tab || cover.tab.url === ""

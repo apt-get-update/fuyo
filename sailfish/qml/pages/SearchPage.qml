@@ -1,5 +1,6 @@
 import QtQuick 6.4
 import Sailfish.Silica 1.0
+import "../components"
 
 // qmllint disable unqualified
 // The search engines (Falkon's search_engines table): a tap makes one the default, a long
@@ -14,7 +15,7 @@ Page {
         header: PageHeader { title: qsTr("Search engines") }
         model: store.engines
 
-        PullDownMenu {
+        Pulley {
             MenuItem { text: qsTr("Add engine"); onClicked: pageStack.push(editor) }
         }
 

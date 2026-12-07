@@ -1,6 +1,7 @@
 import QtQuick 6.4
 import QtQuick.Effects
 import Sailfish.Silica 1.0
+import "../components"
 
 // The tabs: cards two across, as the home screen's app covers: each its page's picture (from
 // the last start for a tab not shown yet; its icon for one never shown), its title on a fade of
@@ -32,7 +33,7 @@ Page {
         cellHeight: cellWidth * 1.35
         header: Item { width: grid.width; height: Theme.paddingLarge + app.browser.notch } // the count is on the bar; clear of the notch's band
 
-        PullDownMenu {
+        Pulley {
             MenuItem {
                 text: qsTr("Close all tabs")
                 onClicked: remorse.execute(qsTr("Closing all tabs"), function () {
@@ -126,9 +127,9 @@ Page {
                         font.bold: index === app.current
                         color: index === app.current ? Theme.highlightFromColor(pageStack.palette.highlightColor, Theme.LightOnDark) : "white"
                     }
-                    Rectangle { // pressed (a moment after the touch: a scroll lights nothing)
-                        anchors.fill: parent
-                        visible: area.lit && area.pressed && !area.moved
+                    Rectangle { // pressed (a moment after the touch: a scroll lights nothing), and all
+                        anchors.fill: parent // through a swipe that closes it, as the home screen's covers
+                        visible: area.lit && area.pressed && !area.moved || area.swiping || away.running
                         color: Theme.rgba(pageStack.palette.highlightBackgroundColor, Theme.highlightBackgroundOpacity)
                     }
                 }

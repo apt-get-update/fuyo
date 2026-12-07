@@ -41,6 +41,7 @@ int main(int argc, char **argv)
     QtWebEngineQuick::initialize();
     QCoreApplication::setOrganizationName("dragon");
     QCoreApplication::setApplicationName("fuyo");
+    QCoreApplication::setApplicationVersion(FUYO_VERSION); // fuyo.spec's, through build.sh
     // The keyboard's link (keyboard.h): its address before the app exists (the keyboard's
     // plugin reads it then), served once the app is there.
     const QString keyboardPath = QDir(qEnvironmentVariable("XDG_RUNTIME_DIR", "/tmp")).filePath("fuyo-keyboard");

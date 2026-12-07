@@ -1,5 +1,6 @@
 import QtQuick 6.4
 import Sailfish.Silica 1.0
+import "../components"
 
 // qmllint disable unqualified
 // One folder of Falkon's bookmarks (ref: the folder's id, Store::bookmarkRef; "" the three roots: Toolbar,
@@ -28,9 +29,33 @@ Page {
             title: page.ref === "" ? qsTr("Bookmarks") : store.bookmarkTitle(page.ref)
         }
 
-        PullDownMenu {
-            visible: page.ref !== ""
-            MenuItem { text: qsTr("New folder"); onClicked: pageStack.push(editor, { title: "", url: "", folder: true }) }
+        // In a folder: a new folder there. At the top: the bookmarks in and out as an HTML file
+        // (the browsers' common format, as Falkon's Bookmarks Manager), the Speed Dial with them.
+        Pulley {
+            MenuItem {
+                visible: page.ref !== ""
+                text: qsTr("New folder")
+                onClicked: pageStack.push(editor, { title: "", url: "", folder: true })
+            }
+            MenuItem {
+                visible: page.ref === ""
+                text: qsTr("Export to Downloads")
+                onClicked: {
+                    var path = store.exportBookmarks()
+                    Notices.show(path !== "" ? qsTr("Saved as %1").arg(path.replace(/^.*\//, "")) : qsTr("The bookmarks could not be saved"))
+                }
+            }
+            MenuItem {
+                visible: page.ref === ""
+                text: qsTr("Import from a file")
+                onClicked: {
+                    var picker = pageStack.push(Qt.createQmlObject("import QtQuick; import Sailfish.Pickers 1.0; Component { FilePickerPage { nameFilters: ['*.html', '*.htm'] } }", page))
+                    picker.selectedContentPropertiesChanged.connect(function () {
+                        var path = picker.selectedContentProperties.filePath
+                        Notices.show(store.importBookmarks(path) ? qsTr("Imported into Unsorted bookmarks") : qsTr("No bookmarks found in this file"))
+                    })
+                }
+            }
         }
 
         ViewPlaceholder {

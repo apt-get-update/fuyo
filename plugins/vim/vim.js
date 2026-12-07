@@ -264,7 +264,7 @@ function activate(el, action) {
   if (action === 'hint-yank') return href && send('yank', href);
   if (action === 'hint-tab' && href) return send('open-url-tab', href);
   if (action === 'hint-mpv') return href && (pauseAll(document), send('mpv', href));
-  if (editable(el)) { engaged = el; el.focus(); return; }
+  if (editable(el)) { el.focus(); return; }
   el.focus({preventScroll: true});
   el.click();
 }
@@ -315,7 +315,7 @@ function run(cmd, n, code) {
     case 'focus-input': {
       const el = [...document.querySelectorAll('input, textarea, [contenteditable=""], [contenteditable=true]')]
         .find(e => editable(e) && visible(e));
-      if (el) { engaged = el; el.focus(); }
+      if (el) el.focus();
       return;
     }
     case 'yank-url': return send('yank', location.href);
@@ -327,16 +327,8 @@ function run(cmd, n, code) {
   }
 }
 
-// A field counts as « typing » only when you chose it: a click, Tab, a hint or gi. A page that
-// focuses its search box on load does not steal j/k (qutebrowser does the same).
-let engaged = null, tabbed = false;
-window.addEventListener('mousedown', e => { engaged = e.composedPath()[0]; }, true);
-window.addEventListener('focusin', e => { if (tabbed) engaged = e.composedPath()[0]; tabbed = false; }, true);
-function typing() {
-  const a = deepActive();
-  if (!editable(a) || !engaged) return false;
-  return engaged === a || (engaged.nodeType === 1 && (a.contains(engaged) || engaged.contains(a)));
-}
+// A caret in a field means « typing », whoever put it there (you or the page); Esc leaves it.
+const typing = () => editable(deepActive());
 
 const prefixes = new Set(Object.keys(KEYS).flatMap(k => [...k].map((_, i) => k.slice(0, i)).filter(Boolean)));
 const keyName = e => e.key;  // a, G, $, Escape, Backspace...
@@ -362,10 +354,9 @@ window.addEventListener('keydown', e => {
     return;
   }
   if (typing()) {  // typing in a field: Esc leaves it, the rest is the page's
-    if (key === 'Escape') { stop(); engaged = null; deepActive().blur(); }
+    if (key === 'Escape') { stop(); deepActive().blur(); }
     return;
   }
-  if (key === 'Tab') { tabbed = true; return; }
   if (e.repeat && held === e.code) { stop(); return; }  // held j/k: the glide runs on its own
   if (key === 'Escape') { pending = ''; count = ''; badge(''); help(false); if (lastFind) send('find', ''); return; }
   if (/^[1-9]$/.test(key) || (count && key === '0' && !pending)) { count += key; stop(); badge(count); return; }

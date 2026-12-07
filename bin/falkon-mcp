@@ -16,6 +16,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 let current = null;   // the Claude tab used last
 let stopped = false;  // the user pressed Stop between two tool calls: the next one is refused
 let halt = null;      // ends the tool call in progress when the user presses Stop
+let active = null;    // the tab of the tool call in progress
 const STOPPED = 'The user pressed Stop in Falkon: stop here and ask the user before doing anything more in the browser.';
 let starting = null;  // the restart in progress
 
@@ -595,7 +596,7 @@ async function call(name, args = {}) {
     stopped = false;
     throw new Error(STOPPED);
   }
-  const s = await tab(args.tabId);
+  const s = active = await tab(args.tabId);
   await ask(`busy ${s.id} 1`).catch(() => {});
   await frame(s, true);
   try {
@@ -604,6 +605,7 @@ async function call(name, args = {}) {
     return notes.length && typeof r === 'string' ? `${r}\n\n(${notes.join('; ')})` : r;
   } finally {
     halt = null;
+    active = null;
     await frame(s, true);  // again: a navigation brought a new page
     await frame(s, false);
     await ask(`busy ${s.id} 0`).catch(() => {});
@@ -615,6 +617,7 @@ const reply = (id, result, error) => process.stdout.write(JSON.stringify({ jsonr
 
 async function handle(m) {
   const { id, method, params } = m;
+  if (method === 'notifications/cancelled') return halt?.();  // Esc in Claude Code: end the call, its glow goes
   if (id === undefined) return;  // a notification
   if (method === 'initialize') {
     return reply(id, { protocolVersion: params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} },
@@ -637,7 +640,14 @@ async function handle(m) {
   reply(id, undefined, { code: -32601, message: `unknown method ${method}` });
 }
 
-readline.createInterface({ input: process.stdin }).on('line', line => {
+// Claude Code gone: the glow and the page's frame go too, at once (not after the plugin's 30 s)
+async function bye() {
+  if (active) await Promise.race([Promise.all([frame(active, false), ask(`busy ${active.id} 0`).catch(() => {})]), sleep(1000)]);
+  process.exit(0);
+}
+for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, bye);
+
+readline.createInterface({ input: process.stdin }).on('close', bye).on('line', line => {
   let m;
   try { m = JSON.parse(line); } catch { return; }
   handle(m).catch(e => m.id !== undefined && reply(m.id, undefined, { code: -32603, message: String(e.message || e) }));
