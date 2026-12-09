@@ -93,6 +93,28 @@ QString QzTools::getFileNameFromUrl(const QUrl &url)
     return fileName;
 }
 
+QString QzTools::escapeJsString(const QString &text)
+{
+    QString out;
+    out.reserve(text.size() + 8);
+    for (const QChar c : text) {
+        switch (c.unicode()) {
+        case '\\': out += QL1S("\\\\"); break;
+        case '\'': out += QL1S("\\'"); break;
+        case '"': out += QL1S("\\\""); break;
+        case '\n': out += QL1S("\\n"); break;
+        case '\r': out += QL1S("\\r"); break;
+        default:
+            // Other control characters, the line separators U+2028 and U+2029, and "<" (no "</script>").
+            if (c.unicode() < 0x20 || c.unicode() == 0x2028 || c.unicode() == 0x2029 || c == QL1C('<'))
+                out += QSL("\\u%1").arg(uint(c.unicode()), 4, 16, QL1C('0'));
+            else
+                out += c;
+        }
+    }
+    return out;
+}
+
 QString QzTools::filterCharsFromFilename(const QString &name)
 {
     QString value = name;

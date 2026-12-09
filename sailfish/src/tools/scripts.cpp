@@ -17,6 +17,7 @@
 * ============================================================ */
 
 #include "scripts.h"
+#include "qztools.h"
 
 #include <QFile>
 
@@ -69,7 +70,8 @@ QString Scripts::setupWebChannel()
                            "})()");
 
     QFile js(QSL(":/qtwebchannel/qwebchannel.js"));
-    js.open(QFile::ReadOnly);
+    if (!js.open(QFile::ReadOnly))
+        return {};
     return source.arg(QString::fromUtf8(js.readAll()));
 }
 
@@ -200,7 +202,5 @@ QString Scripts::completeFormData(const QByteArray &data)
                           ""
                           "})()");
 
-    QString d = QString::fromUtf8(data);
-    d.replace(QL1S("'"), QL1S("\\'"));
-    return source.arg(d);
+    return source.arg(QzTools::escapeJsString(QString::fromUtf8(data)));
 }

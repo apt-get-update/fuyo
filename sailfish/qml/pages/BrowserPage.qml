@@ -37,15 +37,17 @@ Page {
         barShown = true
     }
     function openAddress(newTab) { entry.open(page.empty ? "" : page.web.url.toString(), newTab) }
-    // A long press on a dial: out of its folder, or removed (a remorse first).
-    function dialMenu(url, name, folder) {
+    // A long press on a dial: out of its folder, or removed (a remorse first); on the sheet and
+    // remorse given (NewTabPage's), else this page's.
+    function dialMenu(url, name, folder, onSheet, onRemorse) {
+        var sh = onSheet || sheet, rm = onRemorse || remorse
         var rows = []
         if (folder !== "") rows.push({ icon: "image://theme/icon-m-back", text: qsTr("Out of %1").arg(folder),
                                        action: function () { store.leaveFolder(url) } }) // qmllint disable unqualified
         rows.push({ icon: "image://theme/icon-m-remove", text: qsTr("Remove from Speed Dial"), action: function () {
-            remorse.execute(qsTr("Removing %1").arg(name), function () { store.removeDial(url) }) // qmllint disable unqualified
+            rm.execute(qsTr("Removing %1").arg(name), function () { store.removeDial(url) }) // qmllint disable unqualified
         } })
-        sheet.open(name, rows)
+        sh.open(name, rows)
     }
     function showTabs() { pageStack.push(Qt.resolvedUrl("TabsPage.qml")) }
 
@@ -88,10 +90,9 @@ Page {
             anchors.bottomMargin: bar.height
             visible: page.empty
             contentHeight: dials.y + dials.height + Theme.paddingLarge
-            PageHeader { id: header; title: "扶揺 Fuyō" }
             SpeedDial {
                 id: dials
-                anchors.top: header.bottom
+                y: Theme.paddingLarge
                 x: Theme.horizontalPageMargin
                 width: parent.width - 2 * x
                 onOpen: function (url) { page.load(url) }
@@ -276,8 +277,9 @@ Page {
             store.setSiteOption(u, "zoom_level", next === base ? -1 : levels.indexOf(next)) // qmllint disable unqualified
             page.openMenu(next) // the row shows the new zoom
         }
-        sheet.open("", [
-            { icon: "image://theme/icon-m-search-on-page", text: qsTr("Find in page"), enabled: u !== "", action: function () { page.finding = true } },
+        // An empty tab (the Speed Dial): no page, so only the rows that need none.
+        var pageRows = u === "" ? [] : [
+            { icon: "image://theme/icon-m-search-on-page", text: qsTr("Find in page"), action: function () { page.finding = true } },
             { icon: u !== "" && store.hasDial(u) ? "image://theme/icon-m-remove" : "image://theme/icon-m-add-to-grid", // qmllint disable unqualified
               text: u !== "" && store.hasDial(u) ? qsTr("Remove from Speed Dial") : qsTr("Add to Speed Dial"), // qmllint disable unqualified
               action: function () {
@@ -285,30 +287,33 @@ Page {
                   else { store.addDial(u, t); w.keepIcon(); Notices.show(qsTr("Added to Speed Dial")) } // qmllint disable unqualified
               } },
             // This site's desktop pages: a switch, its light at the end, as Jolla's browser menu.
-            { icon: "image://theme/icon-m-computer", text: qsTr("Desktop site"), checked: desktop, enabled: u !== "", action: function () {
+            { icon: "image://theme/icon-m-computer", text: qsTr("Desktop site"), checked: desktop, action: function () {
                   store.set("desktopSites", desktop ? desktops.filter(function (d) { return d !== host }) : desktops.concat([host])) // qmllint disable unqualified
                   w.reload()
               } },
-            { icon: "image://theme/icon-m-scale", text: qsTr("Zoom"), value: zoom + " %", enabled: u !== "",
+            { icon: "image://theme/icon-m-scale", text: qsTr("Zoom"), value: zoom + " %",
               buttons: [{ icon: "image://theme/icon-m-remove", enabled: zoom > zooms[0], action: function () { step(false) } },
-                        { icon: "image://theme/icon-m-add", enabled: zoom < zooms[zooms.length - 1], action: function () { step(true) } }] },
-            { icon: "image://theme/icon-m-favorite", text: qsTr("Bookmarks"), gap: true, action: function () { pageStack.push(Qt.resolvedUrl("BookmarksPage.qml")) } },
+                        { icon: "image://theme/icon-m-add", enabled: zoom < zooms[zooms.length - 1], action: function () { step(true) } }] }
+        ]
+        sheet.open("", pageRows.concat([
+            { icon: "image://theme/icon-m-favorite", text: qsTr("Bookmarks"), gap: u !== "", action: function () { pageStack.push(Qt.resolvedUrl("BookmarksPage.qml")) } },
             { icon: "image://theme/icon-m-history", text: qsTr("History"), action: function () { pageStack.push(Qt.resolvedUrl("HistoryPage.qml")) } },
             { icon: "image://theme/icon-m-setting", text: qsTr("Settings"), action: function () { pageStack.push(Qt.resolvedUrl("SettingsPage.qml")) } }
-        ].concat(w && u !== "" ? w.searchLinks.filter(function (l) {
+        ]).concat(w && u !== "" ? w.searchLinks.filter(function (l) {
             return !store.engines.some(function (e) { return e.name === l.title }) // qmllint disable unqualified
         }).map(function (l) {
             return { icon: "image://theme/icon-m-search", text: qsTr("Add search engine %1").arg(l.title || host), action: function () { store.addEngineFrom(l.url) } } // qmllint disable unqualified
-        }) : []), [
-            { icon: w && w.loading ? "image://theme/icon-m-reset" : "image://theme/icon-m-refresh", enabled: u !== "",
+        }) : []), u === "" ? [] : [
+            { icon: w && w.loading ? "image://theme/icon-m-reset" : "image://theme/icon-m-refresh",
               action: function () { if (w.loading) w.stop(); else w.reload() } },
             { icon: "image://theme/icon-m-forward", enabled: !!w && w.canGoForward, action: function () { w.goForward() } },
             { icon: marked ? "image://theme/icon-m-favorite-selected" : "image://theme/icon-m-favorite", highlighted: marked,
-              enabled: u !== "", action: function () {
+              action: function () {
                   store.toggleBookmark(u, t) // qmllint disable unqualified
                   Notices.show(marked ? qsTr("Bookmark removed") : qsTr("Bookmarked"))
               } },
-            { icon: "image://theme/icon-m-share", enabled: u !== "", action: function () { page.share(u, t) } }
+            { icon: "image://theme/icon-m-share", action: function () { page.share(u, t) } },
+            { icon: "image://theme/icon-m-tab-new", action: function () { app.newTab() } }
         ])
     }
 

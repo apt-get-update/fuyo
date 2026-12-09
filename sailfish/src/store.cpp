@@ -170,7 +170,8 @@ Store::Store(const QString &dir, const QString &schema, QObject *parent)
         // Falkon's own tables (data/browsedata.sql, unchanged), so a desktop profile's file
         // reads here too; the ones already there are kept.
         QFile f(schema);
-        f.open(QIODevice::ReadOnly);
+        if (!f.open(QIODevice::ReadOnly))
+            qWarning("no schema: %s", qPrintable(schema));
         QString sql;
         for (const QString &line : QString::fromUtf8(f.readAll()).split('\n'))
             if (!line.startsWith("--"))

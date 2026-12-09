@@ -40,12 +40,13 @@ public:
 private:
     struct Node {
         QChar c;
-        const AdBlockRule* rule;
+        QVector<const AdBlockRule*> rules; // « Fuyō »: all of them, it kept the last rule only
         QHash<QChar, Node*> children;
 
-        Node() : c(0) , rule(nullptr) { }
+        Node() : c(0) { }
     };
 
+    static QString key(const AdBlockRule *rule);
     const AdBlockRule* prefixSearch(const AdBlockNeworkRequest &request, const QString &domain,
                                     const QString &urlString, const QChar* string, int len) const;
 

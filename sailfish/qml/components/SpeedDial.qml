@@ -2,11 +2,10 @@ import QtQuick 6.4
 import Sailfish.Silica 1.0
 
 // The Speed Dial (the bookmarks' "Speed Dial" folder, as Vivaldi keeps it: Store::dials()): the
-// sites' icons, 4 across, each on a disc of its colour (the icon's own, as the site's colour:
+// sites' icons, 4 across (8 in landscape), each on a disc of its colour (the icon's own, as the site's colour:
 // WebTab), the name under it; no icon yet: its first letter. A folder (a subfolder, one level) is
 // one disc with its first four icons; a tap opens it, its first tile leads back. A long press
-// lifts a tile and a drag moves it: let go over a tile's edge, it takes that place (a bar shows
-// where); over a dial's middle, the two make a folder (its name asked; it grows to show it); over
+// lifts a tile and a drag moves it: let go over a tile's edge, it takes that place; over a dial's middle, the two make a folder (its name asked; it grows to show it); over
 // a folder's, it goes in; in a folder, onto its back tile: out to the top level. No folder in a
 // folder. Let go without moving: the dial's menu (hold).
 Grid {
@@ -16,7 +15,7 @@ Grid {
     signal hold(string url, string name, string folder)
     property string folder // the folder open, "" for the top level
 
-    readonly property int across: 4
+    readonly property int across: width > Screen.width ? 8 : 4 // landscape: twice, the tiles as wide as in portrait
     readonly property real tile: (width - (across - 1) * spacing) / across
     columns: across
     spacing: Theme.paddingMedium
@@ -227,14 +226,6 @@ Grid {
                     font.pixelSize: Theme.fontSizeLarge
                     color: pageStack.palette.highlightColor
                 }
-            }
-            Rectangle { // where a held tile lands: at this edge
-                visible: grid.over === index && !grid.into && !modelData.back
-                x: grid.after ? parent.width + (grid.spacing - width) / 2 : -(grid.spacing + width) / 2
-                y: disc.y
-                width: Math.round(Theme.pixelRatio * 3); height: disc.height
-                radius: width / 2
-                color: pageStack.palette.highlightColor
             }
             Label {
                 id: label

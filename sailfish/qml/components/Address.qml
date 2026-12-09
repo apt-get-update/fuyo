@@ -6,7 +6,8 @@ import Sailfish.Silica 1.0
 // under it the bookmarks and history that match (often and lately visited first), then the
 // search engine's suggestions (Falkon's order). Over a loaded page the Speed Dial shows until a
 // key is typed (an empty tab has its own under it). A tap outside closes it; on an empty tab,
-// the keyboard closed with nothing typed too.
+// the keyboard closed with nothing typed too. On its own page (onPage: a new tab, NewTabPage) it
+// stays open: no tap outside, no swipe up; the page's back cancels.
 Item {
     id: panel
 
@@ -14,6 +15,8 @@ Item {
     property bool empty // an empty tab: its own Speed Dial shows under the field
     property real ceiling // the highest the panel goes (under the notch's band)
     property bool opened
+    property bool onPage // on NewTabPage: always open, its glass the whole page
+    property real air: Theme.paddingLarge // above the field (NewTabPage: the back dot's band)
     property bool newTab
     property string text
     property string typed // the field's text
@@ -59,7 +62,7 @@ Item {
     }
 
     anchors.fill: parent
-    visible: opened || box.y > -box.height
+    visible: opened || onPage || box.y > -box.height
     z: 90
 
     Connections {
@@ -103,7 +106,7 @@ Item {
     // A tap outside closes it; on an empty tab with nothing typed, it goes to the Speed Dial under.
     MouseArea {
         anchors.fill: parent
-        enabled: panel.opened && (panel.typing || !panel.empty)
+        enabled: panel.opened && !panel.onPage && (panel.typing || !panel.empty)
         onClicked: panel.close()
     }
 
@@ -112,10 +115,10 @@ Item {
     Item {
         id: box
         width: parent.width
-        height: Math.min(field.y + field.height + (panel.typing ? list.contentHeight : panel._dials && store.dials.length > 0 ? dialView.contentHeight : 0), // qmllint disable unqualified
+        height: panel.onPage ? panel.height - panel.ceiling : Math.min(field.y + field.height + (panel.typing ? list.contentHeight : panel._dials && store.dials.length > 0 ? dialView.contentHeight : 0), // qmllint disable unqualified
                          panel.height - panel.ceiling)
-        y: panel.opened ? panel.ceiling : -height
-        Behavior on y { enabled: !swipe.active; NumberAnimation { duration: 180; easing.type: Easing.InOutQuad } }
+        y: panel.opened || panel.onPage ? panel.ceiling : -height // on its page: there from the start, no slide
+        Behavior on y { enabled: !swipe.active && !grip.active; NumberAnimation { duration: 180; easing.type: Easing.InOutQuad } }
         Glass { source: panel.under; contrast: -0.5 } // legible over a busy page, still glass
         MouseArea { anchors.fill: parent } // a tap on the panel stays there
         // A swipe up anywhere on it takes it along (swiped()); a handler, so it sees the touch the
@@ -125,7 +128,7 @@ Item {
             id: swipe
             target: null
             xAxis.enabled: false
-            enabled: panel.opened && dials.lifted < 0 && !(list.visible && list.contentHeight > list.height)
+            enabled: panel.opened && !panel.onPage && dials.lifted < 0 && !(list.visible && list.contentHeight > list.height)
                      && !(dialView.visible && dialView.contentHeight > dialView.height)
             onActiveTranslationChanged: if (active) box.y = panel.ceiling + Math.min(0, activeTranslation.y)
             onActiveChanged: if (!active) panel.swiped()
@@ -133,12 +136,14 @@ Item {
 
         SilicaListView {
             id: list
+            interactive: contentHeight > height // fits: the swipe is the panel's
+            boundsBehavior: Flickable.DragOverBounds // Silica stops at the ends: then onDragEnded never closed it
             anchors { top: field.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
             visible: panel.typing
             clip: true
             currentIndex: -1
             model: rows
-            onDragEnded: if (verticalOvershoot > Theme.itemSizeSmall / 2) panel.close() // pulled up past its end
+            onDragEnded: if (!panel.onPage && verticalOvershoot > Theme.itemSizeSmall / 2) panel.close() // pulled up past its end
             delegate: BackgroundItem {
                 width: list.width
                 height: model.suggestion ? Theme.itemSizeSmall : Theme.itemSizeMedium
@@ -183,11 +188,13 @@ Item {
 
         SilicaFlickable {
             id: dialView
+            interactive: contentHeight > height // fits: the swipe is the panel's
+            boundsBehavior: Flickable.DragOverBounds // Silica stops at the ends: then onDragEnded never closed it
             anchors { top: field.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
             visible: panel._dials && store.dials.length > 0 // qmllint disable unqualified
             clip: true
             contentHeight: dials.height + 2 * Theme.paddingLarge
-            onDragEnded: if (verticalOvershoot > Theme.itemSizeSmall / 2) panel.close() // pulled up past its end
+            onDragEnded: if (!panel.onPage && verticalOvershoot > Theme.itemSizeSmall / 2) panel.close() // pulled up past its end
             SpeedDial {
                 id: dials
                 x: Theme.horizontalPageMargin
@@ -199,9 +206,24 @@ Item {
             VerticalScrollDecorator {}
         }
 
+        // The field's band: a swipe up there takes the panel along even over a list that
+        // scrolls (in landscape the Speed Dial outgrows the panel, which turned the one above off).
+        Item {
+            anchors { left: parent.left; right: parent.right; top: parent.top; bottom: field.bottom }
+            z: 1 // over the field: the handler sees the touch first, the field still takes it
+            DragHandler {
+                id: grip
+                target: null
+                xAxis.enabled: false
+                enabled: panel.opened && !panel.onPage && dials.lifted < 0
+                onActiveTranslationChanged: if (active) box.y = panel.ceiling + Math.min(0, activeTranslation.y)
+                onActiveChanged: if (!active) panel.swiped()
+            }
+        }
+
         TextField {
             id: field
-            y: Theme.paddingLarge // air above the field, under the screen's top
+            y: panel.air // under the screen's top
             width: parent.width
             placeholderText: qsTr("Search or address")
             inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase

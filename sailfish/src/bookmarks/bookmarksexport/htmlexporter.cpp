@@ -70,7 +70,7 @@ void HtmlExporter::writeBookmark(BookmarkItem* item, QTextStream &stream, int le
 
     switch (item->type()) {
     case BookmarkItem::Url:
-        stream << indent << "<DT><A HREF=\"" << item->urlString() << "\">" << item->title() << "</A>" << Qt::endl;
+        stream << indent << "<DT><A HREF=\"" << item->urlString().toHtmlEscaped() << "\">" << item->title().toHtmlEscaped() << "</A>" << Qt::endl;
         break;
 
     case BookmarkItem::Separator:
@@ -78,7 +78,7 @@ void HtmlExporter::writeBookmark(BookmarkItem* item, QTextStream &stream, int le
         break;
 
     case BookmarkItem::Folder: {
-        stream << indent << "<DT><H3>" << item->title() << "</H3>" << Qt::endl;
+        stream << indent << "<DT><H3>" << item->title().toHtmlEscaped() << "</H3>" << Qt::endl;
         stream << indent << "<DL><p>" << Qt::endl;
 
         const auto children = item->children();

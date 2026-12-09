@@ -42,11 +42,12 @@ int main(int argc, char **argv)
     QCoreApplication::setOrganizationName("dragon");
     QCoreApplication::setApplicationName("fuyo");
     QCoreApplication::setApplicationVersion(FUYO_VERSION); // fuyo.spec's, through build.sh
-    // The keyboard's link (keyboard.h): its address before the app exists (the keyboard's
-    // plugin reads it then), served once the app is there.
+    // The keyboard's link (keyboard.h): served before the app exists, as Ryūgin does (the
+    // keyboard's plugin connects as the app starts, once).
     const QString keyboardPath = QDir(qEnvironmentVariable("XDG_RUNTIME_DIR", "/tmp")).filePath("fuyo-keyboard");
     if (qEnvironmentVariableIsEmpty("FLATPAK_MALIIT_CONTAINER_DBUS"))
         qputenv("FLATPAK_MALIIT_CONTAINER_DBUS", ("unix:path=" + keyboardPath).toLocal8Bit());
+    Container &keyboard = *new Container(keyboardPath);
     QGuiApplication *app = SailfishApp::application(argc, argv);
 
     // One Fuyō: a link from another app while it runs goes to it over D-Bus (a second one would
@@ -66,7 +67,6 @@ int main(int argc, char **argv)
         // No Fuyō answers (the name refused us, say): this one starts after all.
         qWarning("dbus: %s: %s", qPrintable(name), qPrintable(reply.errorMessage()));
     }
-    Container &keyboard = *new Container(keyboardPath);
     // Sailfish's pickers (Keel's Qt 6 port of Jolla's) speak Jolla's own translations: the
     // phone's language, else their English.
     for (const QString catalog : {"sailfish_components_pickers_qt5", "sailfish_components_webview_pickers_qt5"}) {
@@ -114,6 +114,7 @@ int main(int argc, char **argv)
         qputenv("QTWEBENGINE_CHROMIUM_FLAGS", qgetenv("QTWEBENGINE_CHROMIUM_FLAGS") + " --blink-settings=preferredColorScheme=0");
 
     QQuickWebEngineProfile *profile = QQuickWebEngineProfile::defaultProfile();
+    profile->setOffTheRecord(false); // Qt 6's default profile keeps nothing on disk, cookies included
     profile->setStorageName("fuyo");
     profile->setPersistentStoragePath(data + "/web");
     profile->setCachePath(cache);

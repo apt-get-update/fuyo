@@ -18,6 +18,7 @@
 #include "adblockmatcher.h"
 #include "adblocknetworkrequest.h"
 #include "adblockrule.h"
+#include "qztools.h"
 
 #include <QHash>
 #include <QRegularExpression>
@@ -176,11 +177,7 @@ QString AdBlockMatcher::elementRemoveRulesForDomain(const QString& domain) const
 
         addedRulesCount++;
 
-        QString ruleString = rule->cssSelector();
-        ruleString.replace(QL1S("'"), QL1S("\\'"));
-        ruleString.replace(QL1S("\n"), QL1S("\\n"));
-
-        rules.append(QL1C('\'') + ruleString + QL1C('\'') + QL1C(','));
+        rules.append(QL1C('\'') + QzTools::escapeJsString(rule->cssSelector()) + QL1S("',"));
     }
 
     if (addedRulesCount != 0) {

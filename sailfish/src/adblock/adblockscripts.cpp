@@ -17,6 +17,7 @@
 * ============================================================ */
 
 #include "adblockscripts.h"
+#include "qztools.h"
 
 QString AdBlockScripts::removeRulesScript(const QString &rules)
 {
@@ -44,8 +45,5 @@ QString AdBlockScripts::setCss(const QString &css)
                           "head.appendChild(css);"
                           "})()");
 
-    QString style = css;
-    style.replace(QL1S("'"), QL1S("\\'"));
-    style.replace(QL1S("\n"), QL1S("\\n"));
-    return source.arg(style);
+    return source.arg(QzTools::escapeJsString(css));
 }

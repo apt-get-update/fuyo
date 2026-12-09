@@ -22,6 +22,7 @@ Item {
         message = msg || ""
         rows = list || []
         footer = icons || []
+        rowsView.contentY = 0 // from its top again
         opened = true
     }
     function close() {
@@ -48,19 +49,24 @@ Item {
 
     Rectangle {
         id: panel
-        width: parent.width
-        height: column.height + Theme.paddingLarge
+        // In landscape, the right half (as a side sheet), the page left in view.
+        width: sheet.width > sheet.height ? parent.width / 2 : parent.width
+        x: parent.width - width
+        // Taller than the screen (the menu in landscape): up to a row under its top, the rows scroll.
+        height: Math.min(column.height + Theme.paddingLarge, sheet.height - Theme.itemSizeSmall)
         y: sheet.opened ? parent.height - height : parent.height
         Behavior on y { enabled: !swipe.active; NumberAnimation { duration: 200; easing.type: Easing.OutQuad } }
         color: "transparent"
         Glass { source: sheet.under; tone: light ? 0.6 : 0.65 }
         MouseArea { anchors.fill: parent } // a tap on the sheet stays there
         // A swipe down takes it along and, past a quarter of its height, closes it; a handler, so
-        // it sees the touch the rows take, and takes it over once the finger moves.
+        // it sees the touch the rows take, and takes it over once the finger moves. Rows that
+        // scroll take the swipe instead, and close it pulled down past their top.
         DragHandler {
             id: swipe
             target: null
             xAxis.enabled: false
+            enabled: !rowsView.interactive
             onActiveTranslationChanged: if (active) panel.y = sheet.height - panel.height + Math.max(0, activeTranslation.y)
             onActiveChanged: if (!active) {
                 if (panel.y > sheet.height - panel.height * 0.75) sheet.close()
@@ -68,87 +74,98 @@ Item {
             }
         }
 
-        Column {
-            id: column
-            width: parent.width
-            y: Theme.paddingMedium
+        SilicaFlickable {
+            id: rowsView
+            anchors.fill: parent
+            contentHeight: column.height + Theme.paddingLarge
+            interactive: contentHeight > height
+            boundsBehavior: Flickable.DragOverBounds // Silica stops at the ends: then onDragEnded never closed it
+            clip: interactive
+            onDragEnded: if (verticalOvershoot < -Theme.itemSizeSmall / 2) sheet.close() // pulled down past the top
+            VerticalScrollDecorator {}
 
-            Label {
-                x: Theme.horizontalPageMargin
-                width: parent.width - 2 * x
-                visible: sheet.message !== ""
-                text: sheet.message
-                wrapMode: Text.Wrap
-                color: pageStack.palette.highlightColor
-                bottomPadding: Theme.paddingLarge
-                topPadding: Theme.paddingMedium
-            }
-            Row {
-                anchors.horizontalCenter: parent.horizontalCenter
-                visible: sheet.footer.length > 0
-                Repeater {
-                    model: sheet.footer
-                    IconButton {
-                        width: column.width / Math.max(1, sheet.footer.length)
-                        icon.source: modelData.icon
-                        highlighted: !!modelData.highlighted
-                        enabled: modelData.enabled !== false
-                        onClicked: { modelData.action(); sheet.close() }
-                    }
+            Column {
+                id: column
+                width: parent.width
+                y: Theme.paddingMedium
+
+                Label {
+                    x: Theme.horizontalPageMargin
+                    width: parent.width - 2 * x
+                    visible: sheet.message !== ""
+                    text: sheet.message
+                    wrapMode: Text.Wrap
+                    color: pageStack.palette.highlightColor
+                    bottomPadding: Theme.paddingLarge
+                    topPadding: Theme.paddingMedium
                 }
-            }
-            Repeater {
-                model: sheet.rows
-                Column {
-                    width: column.width
-                    Item { width: 1; height: modelData.gap ? Theme.paddingMedium : 0 }
-                    BackgroundItem {
-                        width: column.width
-                        enabled: modelData.enabled !== false
-                        opacity: enabled ? 1 : Theme.opacityLow
-                        onClicked: if (modelData.action) { modelData.action(); sheet.close() }
-                        Switch {
-                            id: rowSwitch
-                            visible: modelData.checked !== undefined
-                            anchors { right: parent.right; rightMargin: Theme.paddingMedium; verticalCenter: parent.verticalCenter }
-                            checked: !!modelData.checked
-                            automaticCheck: false
-                            highlighted: parent.highlighted
+                Row {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    visible: sheet.footer.length > 0
+                    Repeater {
+                        model: sheet.footer
+                        IconButton {
+                            width: column.width / Math.max(1, sheet.footer.length)
+                            icon.source: modelData.icon
+                            highlighted: !!modelData.highlighted
+                            enabled: modelData.enabled !== false
                             onClicked: { modelData.action(); sheet.close() }
                         }
-                        Icon {
-                            id: rowIcon
-                            x: Theme.horizontalPageMargin
-                            anchors.verticalCenter: parent.verticalCenter
-                            visible: !!modelData.icon
-                            source: modelData.icon || ""
-                            color: parent.highlighted || modelData.highlighted ? pageStack.palette.highlightColor : Theme.primaryColor
-                        }
-                        Label {
-                            x: rowIcon.visible ? rowIcon.x + rowIcon.width + Theme.paddingLarge : Theme.horizontalPageMargin
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: (rowValue.visible ? rowValue.x - Theme.paddingMedium : rowSwitch.visible ? rowSwitch.x
-                                    : rowButtons.width > 0 ? rowButtons.x : parent.width - Theme.horizontalPageMargin) - x
-                            text: modelData.text
-                            truncationMode: TruncationMode.Fade
-                            color: parent.highlighted || modelData.highlighted ? pageStack.palette.highlightColor : Theme.primaryColor
-                        }
-                        Label {
-                            id: rowValue
-                            visible: !!modelData.value
-                            anchors { right: rowButtons.width > 0 ? rowButtons.left : parent.right; rightMargin: Theme.paddingMedium; verticalCenter: parent.verticalCenter }
-                            text: modelData.value || ""
-                            color: pageStack.palette.highlightColor
-                        }
-                        Row {
-                            id: rowButtons
-                            anchors { right: parent.right; rightMargin: Theme.paddingMedium; verticalCenter: parent.verticalCenter }
-                            Repeater {
-                                model: modelData.buttons || []
-                                IconButton {
-                                    icon.source: modelData.icon
-                                    enabled: modelData.enabled !== false
-                                    onClicked: modelData.action()
+                    }
+                }
+                Repeater {
+                    model: sheet.rows
+                    Column {
+                        width: column.width
+                        Item { width: 1; height: modelData.gap ? Theme.paddingMedium : 0 }
+                        BackgroundItem {
+                            width: column.width
+                            enabled: modelData.enabled !== false
+                            opacity: enabled ? 1 : Theme.opacityLow
+                            onClicked: if (modelData.action) { modelData.action(); sheet.close() }
+                            Switch {
+                                id: rowSwitch
+                                visible: modelData.checked !== undefined
+                                anchors { right: parent.right; rightMargin: Theme.paddingMedium; verticalCenter: parent.verticalCenter }
+                                checked: !!modelData.checked
+                                automaticCheck: false
+                                highlighted: parent.highlighted
+                                onClicked: { modelData.action(); sheet.close() }
+                            }
+                            Icon {
+                                id: rowIcon
+                                x: Theme.horizontalPageMargin
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: !!modelData.icon
+                                source: modelData.icon || ""
+                                color: parent.highlighted || modelData.highlighted ? pageStack.palette.highlightColor : Theme.primaryColor
+                            }
+                            Label {
+                                x: rowIcon.visible ? rowIcon.x + rowIcon.width + Theme.paddingLarge : Theme.horizontalPageMargin
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: (rowValue.visible ? rowValue.x - Theme.paddingMedium : rowSwitch.visible ? rowSwitch.x
+                                        : rowButtons.width > 0 ? rowButtons.x : parent.width - Theme.horizontalPageMargin) - x
+                                text: modelData.text
+                                truncationMode: TruncationMode.Fade
+                                color: parent.highlighted || modelData.highlighted ? pageStack.palette.highlightColor : Theme.primaryColor
+                            }
+                            Label {
+                                id: rowValue
+                                visible: !!modelData.value
+                                anchors { right: rowButtons.width > 0 ? rowButtons.left : parent.right; rightMargin: Theme.paddingMedium; verticalCenter: parent.verticalCenter }
+                                text: modelData.value || ""
+                                color: pageStack.palette.highlightColor
+                            }
+                            Row {
+                                id: rowButtons
+                                anchors { right: parent.right; rightMargin: Theme.paddingMedium; verticalCenter: parent.verticalCenter }
+                                Repeater {
+                                    model: modelData.buttons || []
+                                    IconButton {
+                                        icon.source: modelData.icon
+                                        enabled: modelData.enabled !== false
+                                        onClicked: modelData.action()
+                                    }
                                 }
                             }
                         }

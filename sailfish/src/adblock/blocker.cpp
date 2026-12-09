@@ -249,7 +249,7 @@ bool AdBlocker::intercept(QWebEngineUrlRequestInfo &info)
         return false;
     const AdBlockNeworkRequest request(info);
     const QString urlString = QString::fromUtf8(url.toEncoded().toLower());
-    const QString domain = url.host().toLower();
+    const QString domain = AdBlockRule::host(url);
 
     QMutexLocker lock(&m_mutex);
     if (!m_rules || allowed(info.firstPartyUrl()) || m_rules->matcher.adBlockDisabledForUrl(info.firstPartyUrl()))
@@ -271,7 +271,7 @@ bool AdBlocker::popupBlocked(const QUrl &page, const QUrl &url)
     const AdBlockNeworkRequest request(page, url);
     QMutexLocker lock(&m_mutex);
     return m_rules && !allowed(page) && !m_rules->matcher.adBlockDisabledForUrl(page)
-        && m_rules->matcher.match(request, url.host().toLower(), QString::fromUtf8(url.toEncoded().toLower()));
+        && m_rules->matcher.match(request, AdBlockRule::host(url), QString::fromUtf8(url.toEncoded().toLower()));
 }
 
 QStringList AdBlocker::scripts(const QUrl &url)
@@ -286,10 +286,10 @@ QStringList AdBlocker::scripts(const QUrl &url)
     if (!m.genericElemHideDisabledForUrl(url) && !m_rules->genericCss.isEmpty())
         out << m_rules->genericCss;
     if (!m.elemHideDisabledForUrl(url)) {
-        const QString site = m.elementHidingRulesForDomain(url.host());
+        const QString site = m.elementHidingRulesForDomain(AdBlockRule::host(url));
         if (!site.isEmpty())
             out << AdBlockScripts::setCss(site);
-        const QString remove = m.elementRemoveRulesForDomain(url.host());
+        const QString remove = m.elementRemoveRulesForDomain(AdBlockRule::host(url));
         if (!remove.isEmpty())
             out << AdBlockScripts::removeRulesScript(remove);
     }

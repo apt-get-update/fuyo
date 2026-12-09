@@ -59,8 +59,7 @@ CoverBackground {
             onTriggered: {
                 app.toSite()
                 app.activate()
-                if (!cover.tab || cover.tab.url === "") app.browser.openAddress(false)
-                else app.newTab()
+                app.newTab()
             }
         }
     }

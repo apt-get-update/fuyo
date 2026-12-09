@@ -33,6 +33,8 @@ public:
     static QString ensureUniqueFilename(const QString &name, const QString &appendFormat = QSL("(%1)"));
     static QString getFileNameFromUrl(const QUrl &url);
     static QString filterCharsFromFilename(const QString &name);
+    // « Fuyō »: text to put between quotes, '…' or "…", in JavaScript.
+    static QString escapeJsString(const QString &text);
 };
 
 #endif // QZTOOLS_H

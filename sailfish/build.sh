@@ -57,7 +57,9 @@ for d in src/*/ src/*/*/; do inc="$inc -I$d"; done
 for m in QtCore QtGui QtQml QtQuick QtDBus QtSql QtNetwork QtConcurrent; do inc="$inc -I$Q/$m"; done
 for m in QtWebEngineQuick QtWebEngineCore QtWebChannel QtWebChannelQuick; do inc="$inc -I$W/usr/include/qt6/$m"; done
 V=$(sed -n 's/^Version: *//p' fuyo.spec) # the About's version
-CXX="aarch64-linux-gnu-g++ --sysroot=$S -std=c++17 -O2 -fPIC -Wno-psabi -Wno-sfinae-incomplete -DFUYO_VERSION=\"$V\" $inc"
+# Hardening as distributions build: stack protector, FORTIFY, bounds-checked std containers.
+harden="-fstack-protector-strong -fstack-clash-protection -D_FORTIFY_SOURCE=2 -D_GLIBCXX_ASSERTIONS"
+CXX="aarch64-linux-gnu-g++ --sysroot=$S -std=c++17 -O2 -fPIC $harden -Wno-psabi -Wno-sfinae-incomplete -DFUYO_VERSION=\"$V\" $inc"
 [ "$(cat .obj/flags 2>/dev/null)" = "$CXX" ] || { rm -f .obj/*; echo "$CXX" > .obj/flags; }
 stale() { # $1 the object: missing, or older than a file its .d names
     [ -e "$1" ] && [ -e "${1%.o}.d" ] || return 0
@@ -76,7 +78,13 @@ for o in $objs; do [ fuyo -nt "$o" ] || { relink=1; break; }; done
     --sysroot="$L" -B"$L/usr/lib64" -L"$L/usr/lib64" -L"$W/usr/lib64" -L"$K/usr/lib64" \
     -Wl,-rpath-link,"$L/usr/lib64" -Wl,-rpath-link,"$W/usr/lib64" \
     -lkeel-sailfishapp -lQt6WebEngineQuick -lQt6WebEngineCore -lQt6WebChannelQuick -lQt6WebChannel -lQt6Quick -lQt6Qml -lQt6Gui -lQt6Sql \
-    -lQt6DBus -lQt6Network -lQt6Concurrent -lQt6Core -static-libstdc++ -static-libgcc
+    -lQt6DBus -lQt6Network -lQt6Concurrent -lQt6Core -static-libstdc++ -static-libgcc \
+    -pie -Wl,-z,relro,-z,now,-z,noexecstack
+elf=$(readelf -hld --dyn-syms -W fuyo)
+for want in 'Type: *DYN' 'GNU_RELRO' 'BIND_NOW\|FLAGS.*NOW' '__stack_chk_fail' '__[a-z]*_chk@'; do
+    echo "$elf" | grep -q "$want" || echo "hardening KO: no $want in fuyo" >&2
+done
+echo "$elf" | grep GNU_STACK | grep -q RWE && echo "hardening KO: executable stack" >&2
 echo "built: $PWD/fuyo"
 
 if [ "$1" = rpm ] || [ "$1" = install ]; then

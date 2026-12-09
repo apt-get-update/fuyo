@@ -75,9 +75,43 @@ static QString getTopLevelDomain(const QUrl &url)
             tld = level;
     }
 
-    //return qt_ACE_do(tld, ToAceOnly, AllowLeadingDot, {});
-    // TODO QT6 - QUrl::toAce() uses ForbidLeadingDot, while the old QUrl::topLevelDomain() used AllowLeadingDot. Does this matter?
-    return QString(QString::fromUtf8(QUrl::toAce(tld)));
+    // Kept in the host's own form, not ACE: toSecondLevelDomain() cuts it off the host by length.
+    // (QUrl::toAce(".org") returns "", which made every request first-party.)
+    return tld;
+}
+
+// « Fuyō »: a filter's domain as the hosts it is compared with: lowercase, and in ACE form
+// (xn--…) as AdBlockRule::host() gives them. A pattern like "example.*" is kept as it is.
+static QString normalizedDomain(const QString &domain)
+{
+    const QString lower = domain.toLower();
+    for (const QChar c : lower)
+        if (c.unicode() > 0x7f) {
+            const QByteArray ace = QUrl::toAce(lower);
+            return ace.isEmpty() ? lower : QString::fromLatin1(ace);
+        }
+    return lower;
+}
+
+QString AdBlockRule::host(const QUrl &url)
+{
+    return url.host(QUrl::FullyEncoded).toLower();
+}
+
+// « Fuyō »: "||cdn.org/ads/*", "||cdn.org^…", "||cdn.org:8080/…": "cdn.org", as the "||" regex
+// matches only that host and its subdomains there; empty when the host could go on ("||cdn.org*").
+static QString anchoredDomain(const QString &filter)
+{
+    if (!filter.startsWith(QL1S("||")))
+        return {};
+    qsizetype end = 2;
+    while (end < filter.size() && (filter.at(end).isLetterOrNumber() || filter.at(end) == QL1C('.') || filter.at(end) == QL1C('-')))
+        ++end;
+    const QString domain = filter.mid(2, end - 2);
+    if (end == filter.size() || !QStringView(u"/^:").contains(filter.at(end))
+        || domain.isEmpty() || domain.startsWith(QL1C('.')) || domain.endsWith(QL1C('.')))
+        return {};
+    return normalizedDomain(domain);
 }
 
 static QString toSecondLevelDomain(const QUrl &url)
@@ -136,9 +170,7 @@ AdBlockRule* AdBlockRule::copy() const
     rule->m_blockedDomains = m_blockedDomains;
 
     if (m_regExp) {
-        rule->m_regExp = new RegExp;
-        rule->m_regExp->regExp = m_regExp->regExp;
-        rule->m_regExp->matchers = m_regExp->matchers;
+        rule->m_regExp = new RegExp(*m_regExp);
     }
 
     return rule;
@@ -232,7 +264,9 @@ bool AdBlockRule::isRewrite() const
 
 QString AdBlockRule::domainMatchString() const
 {
-    return m_type == DomainMatchRule ? m_matchString : QString();
+    if (m_type == DomainMatchRule)
+        return m_matchString;
+    return m_type == RegExpMatchRule && m_regExp ? m_regExp->domain : QString();
 }
 
 QUrl AdBlockRule::rewriteUrl() const
@@ -261,7 +295,7 @@ bool AdBlockRule::urlMatch(const QUrl &url) const
     }
 
     const QString encodedUrl = QString::fromUtf8(url.toEncoded());
-    const QString domain = url.host();
+    const QString domain = host(url);
 
     // Fuyō: the rule's domain= option too, as networkMatch() checks it. Without it, EasyList's
     // "@@$generichide,domain=a.com|b.com" (no pattern) matched every site, and Falkon's generic
@@ -279,7 +313,7 @@ bool AdBlockRule::networkMatch(const AdBlockNeworkRequest &request, const QStrin
 
     if (matched) {
         // Check domain restrictions
-        if (hasOption(DomainRestrictedOption) && !matchDomain(request.firstPartyUrl().host())) {
+        if (hasOption(DomainRestrictedOption) && !matchDomain(host(request.firstPartyUrl()))) {
             return false;
         }
 
@@ -468,8 +502,9 @@ void AdBlockRule::parseFilter()
         qsizetype beginRemoveRule = parsedLine.lastIndexOf(QL1S("{"));
         qsizetype endRemoveRule = parsedLine.lastIndexOf(QL1S("}"));
 
-        if ((beginRemoveRule > 0) && (endRemoveRule > 0) && (beginRemoveRule < endRemoveRule)) {
-            qsizetype pos = parsedLine.indexOf(QL1C('#'));
+        // « Fuyō »: from "##", not the first "#": "a{ remove: true; }##b" sliced a negative length.
+        const qsizetype pos = parsedLine.indexOf(QL1S("##"));
+        if (beginRemoveRule > pos + 2 && beginRemoveRule < endRemoveRule) {
             // Domain restricted rule
             if (!parsedLine.startsWith(QL1S("#"))) {
                 QString domains = parsedLine.left(pos);
@@ -479,7 +514,7 @@ void AdBlockRule::parseFilter()
             QString removeTest = parsedLine.sliced(beginRemoveRule + 1, (endRemoveRule - beginRemoveRule - 1));
             auto result = removeRuleCheck.match(removeTest);
             if (result.hasMatch()) {
-                m_matchString = parsedLine.sliced((pos + 2), (beginRemoveRule - (pos + 2)));
+                m_matchString = parsedLine.sliced((pos + 2), (beginRemoveRule - (pos + 2))).trimmed();
                 return;
             }
         }
@@ -650,7 +685,8 @@ void AdBlockRule::parseFilter()
         if (m_caseSensitivity == Qt::CaseInsensitive) {
             m_regExp->regExp.setPatternOptions(m_regExp->regExp.patternOptions() | QRegularExpression::CaseInsensitiveOption);
         }
-        m_regExp->matchers = createStringMatchers(parseRegExpFilter(parsedLine));
+        // « Fuyō »: no literal pieces to look for first: a regular expression's text is not one
+        // ("banner[0-9]+" is not in ".../banner12.png"), so these rules never matched.
         return;
     }
 
@@ -669,7 +705,7 @@ void AdBlockRule::parseFilter()
         parsedLine = parsedLine.left(parsedLine.size() - 1);
 
         m_type = DomainMatchRule;
-        m_matchString = parsedLine;
+        m_matchString = normalizedDomain(parsedLine);
         return;
     }
 
@@ -695,6 +731,7 @@ void AdBlockRule::parseFilter()
             m_regExp->regExp.setPatternOptions(m_regExp->regExp.patternOptions() | QRegularExpression::CaseInsensitiveOption);
         }
         m_regExp->matchers = createStringMatchers(parseRegExpFilter(parsedLine));
+        m_regExp->domain = anchoredDomain(parsedLine);
         return;
     }
 
@@ -712,7 +749,8 @@ void AdBlockRule::parseFilter()
 
     // We haven't found anything that needs use of regexp, yay!
     m_type = StringContainsMatchRule;
-    m_matchString = parsedLine;
+    // The URLs it is searched in are lowercase (AdBlockSearchTree compares characters exactly).
+    m_matchString = m_caseSensitivity == Qt::CaseInsensitive ? parsedLine.toLower() : parsedLine;
 }
 
 bool AdBlockRule::parseRewriteFilter(const QString& targetAddress)
@@ -752,10 +790,10 @@ void AdBlockRule::parseDomains(const QString &domains, const QChar &separator)
             continue;
         }
         if (domain.startsWith(QL1C('~'))) {
-            m_blockedDomains.append(domain.mid(1));
+            m_blockedDomains.append(normalizedDomain(domain.mid(1)));
         }
         else {
-            m_allowedDomains.append(domain);
+            m_allowedDomains.append(normalizedDomain(domain));
         }
     }
 
@@ -900,10 +938,8 @@ bool AdBlockRule::isMatchingDomain(const QString &domain, const QString &filter)
     // Falkon's QzTools::matchDomain: the domain itself, or one of its subdomains.
     if (filter == domain)
         return true;
-    if (!domain.endsWith(filter))
-        return false;
-    const int index = domain.indexOf(filter);
-    return index > 0 && domain[index - 1] == QLatin1Char('.');
+    return domain.endsWith(filter) && domain.size() > filter.size()
+        && domain.at(domain.size() - filter.size() - 1) == QLatin1Char('.');
 }
 
 bool AdBlockRule::isMatchingRegExpStrings(const QString &url) const

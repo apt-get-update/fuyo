@@ -47,7 +47,8 @@ WebEngineView {
     property bool _fresh: true
     readonly property bool _behind: started && _fresh && !seen
     Timer { running: web._behind; interval: 20000; onTriggered: web._fresh = false } // a page that never ends loading
-    visible: seen || _behind
+    // An empty tab draws nothing: its Speed Dial shows, on the ambience's glass.
+    visible: (seen || _behind) && first !== ""
     z: seen ? 1 : 0
     // CSS width 412 px whichever way the phone faces, as an Android phone: Keel gives Qt a
     // pixel ratio of 1, so the page is zoomed instead; times the system's text size (Settings >

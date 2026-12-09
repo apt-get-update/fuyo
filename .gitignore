@@ -12,3 +12,4 @@ dist/
 /sailfish/.root/
 /sailfish/RPMS/
 /sailfish/.rpmbuild/
+/sailfish/tests/.build/

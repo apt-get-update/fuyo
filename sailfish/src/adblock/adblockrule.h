@@ -62,6 +62,9 @@ class FALKON_EXPORT AdBlockRule
     Q_DISABLE_COPY(AdBlockRule)
 
 public:
+    // « Fuyō »: a URL's host as rules are matched against it: lowercase, ACE (xn--…).
+    static QString host(const QUrl &url);
+
     AdBlockRule(const QString &filter = QString(), AdBlockSubscription* subscription = nullptr);
     ~AdBlockRule();
 
@@ -93,7 +96,8 @@ public:
     bool isRewrite() const;
     QUrl rewriteUrl() const;
 
-    // « Fuyō »: a "||domain^" rule's domain (else empty), for AdBlockMatcher's domain hash.
+    // « Fuyō »: the domain a "||domain^" or "||domain/…" rule is tied to (else empty), for
+    // AdBlockMatcher's domain hash: the rule matches only that domain and its subdomains.
     QString domainMatchString() const;
 
     bool isSlow() const;
@@ -207,6 +211,7 @@ private:
     struct RegExp {
         QRegularExpression regExp;
         QList<QStringMatcher> matchers;
+        QString domain; // « Fuyō »: see domainMatchString()
     };
 
     // Use dynamic allocation to save memory

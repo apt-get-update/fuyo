@@ -107,11 +107,8 @@ ApplicationWindow {
         openTab(list.pop())
         closed = list
     }
-    // A new tab: empty (the Speed Dial), its address open.
-    function newTab() {
-        openTab("")
-        browser.openAddress(false)
-    }
+    // A new tab: its page over the current one (the site, the tabs), back returns there.
+    function newTab() { pageStack.push(Qt.resolvedUrl("pages/NewTabPage.qml")) }
     function closeTab(i) {
         if (i < 0 || i >= tabs.count) return
         if (tabs.get(i).url !== "") closed = closed.concat([tabs.get(i).url]).slice(-10)

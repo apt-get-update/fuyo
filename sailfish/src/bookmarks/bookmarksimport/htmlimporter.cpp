@@ -69,6 +69,35 @@ static int qzMin(int a, int b)
     }
 }
 
+// « Fuyō »: the text of an HTML attribute or element: &amp;, &lt;, &gt;, &quot;, &#39;, &#x27;…
+static QString unescapeHtml(const QString &text)
+{
+    static const QRegularExpression entity(QSL("&(amp|lt|gt|quot|apos|#\\d+|#[xX][0-9a-fA-F]+);"));
+    QString out;
+    qsizetype from = 0;
+    for (auto it = entity.globalMatch(text); it.hasNext();) {
+        const QRegularExpressionMatch m = it.next();
+        out += QStringView(text).mid(from, m.capturedStart() - from);
+        const QString name = m.captured(1);
+        if (name == QL1S("amp")) out += QL1C('&');
+        else if (name == QL1S("lt")) out += QL1C('<');
+        else if (name == QL1S("gt")) out += QL1C('>');
+        else if (name == QL1S("quot")) out += QL1C('"');
+        else if (name == QL1S("apos")) out += QL1C('\'');
+        else {
+            bool ok = false;
+            const uint code = name.at(1).toLower() == QL1C('x') ? name.mid(2).toUInt(&ok, 16) : name.mid(1).toUInt(&ok);
+            if (ok && code > 0 && code <= 0x10FFFF && (code < 0xD800 || code > 0xDFFF))
+                out += QString::fromUcs4(reinterpret_cast<const char32_t *>(&code), 1);
+            else
+                out += m.captured(0);
+        }
+        from = m.capturedEnd();
+    }
+    out += QStringView(text).mid(from);
+    return out;
+}
+
 BookmarkItem* HtmlImporter::importBookmarks()
 {
     QString bookmarks = QString::fromUtf8(m_file.readAll());
@@ -114,7 +143,11 @@ BookmarkItem* HtmlImporter::importBookmarks()
             // Next is folder
             QRegularExpression rx(QSL("<dt><h3(.*)>(.*)</h3>"), QRegularExpression::InvertedGreedinessOption | QRegularExpression::DotMatchesEverythingOption);
             QRegularExpressionMatch match = rx.match(string);
-            QString folderName = match.captured(2).trimmed();
+            if (!match.hasMatch()) { // « Fuyō »: a "<dt><h3" never closed looped forever
+                start += posOfFolder + 7;
+                continue;
+            }
+            QString folderName = unescapeHtml(match.captured(2).trimmed());
 
             auto* folder = new BookmarkItem(BookmarkItem::Folder, folders.isEmpty() ? root : folders.last());
             folder->setTitle(folderName);
@@ -134,14 +167,18 @@ BookmarkItem* HtmlImporter::importBookmarks()
             // Next is link
             QRegularExpression rx(QSL("<dt><a(.*)>(.*)</a>"), QRegularExpression::InvertedGreedinessOption | QRegularExpression::DotMatchesEverythingOption);
             QRegularExpressionMatch match = rx.match(string);
+            if (!match.hasMatch()) { // « Fuyō »: as for folders
+                start += posOfLink + 6;
+                continue;
+            }
 
             QString arguments = match.captured(1);
-            QString linkName = match.captured(2).trimmed();
+            QString linkName = unescapeHtml(match.captured(2).trimmed());
 
             QRegularExpression rx2(QSL("href=\"(.*)\""), QRegularExpression::InvertedGreedinessOption | QRegularExpression::DotMatchesEverythingOption);
             QRegularExpressionMatch match2 = rx2.match(arguments);
 
-            QUrl url = QUrl::fromEncoded(match2.captured(1).trimmed().toUtf8());
+            QUrl url = QUrl::fromEncoded(unescapeHtml(match2.captured(1).trimmed()).toUtf8());
 
             start += posOfLink + match.captured(0).size();
 

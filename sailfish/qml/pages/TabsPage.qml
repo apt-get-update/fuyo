@@ -29,7 +29,8 @@ Page {
         id: grid
         anchors.fill: parent
         model: app.tabs
-        cellWidth: width / (width > height ? 3 : 2)
+        // Portrait: 2 across; landscape: as many as let two rows of the same shape fit the height.
+        cellWidth: width / (width > height ? Math.ceil(width * 1.35 * 2 / (height - Theme.paddingLarge)) : 2)
         cellHeight: cellWidth * 1.35
         header: Item { width: grid.width; height: Theme.paddingLarge + app.browser.notch } // the count is on the bar; clear of the notch's band
 
@@ -49,10 +50,7 @@ Page {
             }
             MenuItem {
                 text: qsTr("New tab")
-                onClicked: {
-                    pageStack.pop(null, PageStackAction.Immediate)
-                    app.newTab()
-                }
+                onClicked: app.newTab() // over this page: back returns here
             }
         }
 
