@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
   <style type="text/css">
-    .ColorScheme-Text { color:#dedede; }
+    .ColorScheme-Text { color:#c69a3f; }
   </style>
   <g class="ColorScheme-Text" fill="currentColor" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round">
     <path d="M7 11 5 3l8 5ZM25 11l2-8-8 5Z" stroke-width="1"/>
