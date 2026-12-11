@@ -4,19 +4,14 @@
 
 Vivaldi is dead. The little songbird sang its four seasons, then winter came and stayed.
 
-The falcon rises on the 扶揺 whirlwind, ninety thousand li, and took the songbird's feathers one by one:
-`tabstack` its accordion stacks, `tint` its tabs in the site's colour, `startpage` its Speed Dial, `mail` its mail client, standing on the shoulders of giants: mbsync, notmuch, msmtp.
-`vim` brought the keys Vimium gave the others, and `redirect` took YouTube out of Mountain View's hands.
+The falcon rose on the 扶揺 whirlwind and took its feathers one by one: tab stacks, the site's colour, a Speed Dial, mail, Vim keys, YouTube out of Mountain View's hands.
+Now an AI agent rides it too, in a gold stack of its own.
 
-Then came the nail in the coffin: Claude rides the falcon now, a gold stack of its own, a gold cursor, a Stop at the edge of the page.
-The last reason to keep the songbird's cage is gone.
+Far below, the fox cub (Firefox) still chases its burning tail and the hamster (Chrome) still runs its wheel. They were never contenders.
 
-Far below, the fox cub (Firefox) still chases its own burning tail, and the hamster (Chrome) still runs its shiny wheel for its keepers in Mountain View.
-Neither ever left the burrow. They were never contenders.
-
-https://www.falkon.org[Falkon] is KDE's browser; 扶揺 Fuyō is seven small Python plugins that give it wings on the desktop, and a port of Falkon to Sailfish OS.
-Seven, as the 七福神 (Shichifukujin), the Seven Lucky Gods who sail the 宝船 treasure ship in on New Year's night: each brings one gift, and together they carry the fortune home.
-扶揺 (fuyō) is the whirlwind that carries the great bird Peng ninety thousand li up (Chuang Tzu, chapter 1).
+https://www.falkon.org[Falkon] is KDE's browser; 扶揺 Fuyō gives it wings: seven small Python plugins on the desktop, and a port to Sailfish OS.
+Seven, as the 七福神 (Shichifukujin), the Seven Lucky Gods of the 宝船 treasure ship: each brings one gift.
+扶揺 (fuyō) is the whirlwind that lifts the great bird Peng ninety thousand li (Chuang Tzu, chapter 1).
 
 image:docs/shots/mail.png[Mail,420] image:docs/shots/speeddial.png[Speed Dial,420]
 
