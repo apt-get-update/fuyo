@@ -49,6 +49,8 @@ Falkon's own code, carried whole, in a Silica browser on QtWebEngine 6.8 (Chum t
 
 image::docs/shots/sailfish.png[Fuyō on Sailfish OS,300]
 
+image:docs/shots/sailfish-tabs.png[Tabs as the home screen's covers,300] image:docs/shots/sailfish-menu.png[The page menu,300] image:docs/shots/sailfish-settings.png[Settings,300]
+
 Turn on developer mode (Settings → Developer tools, it sets the root password), then in the Terminal app:
 
 [source,sh]
