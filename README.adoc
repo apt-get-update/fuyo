@@ -55,9 +55,9 @@ image:docs/shots/sailfish-tabs.png[Tabs as the home screen's covers,300] image:d
 |===
 | 🦅 Falkon | Falkon inside: its AdBlock, bookmarks, history and search engines
 | 🌐 Chromium | QtWebEngine 6.8, Chromium's engine; Sailfish's own browser is Gecko
-| 🐒 Userscripts | Greasemonkey scripts
+| 🐒 Userscripts | Greasemonkey scripts support
 | 🛡 AdBlock | Filter lists, with element hiding
-| ↪ Redirects | Sites open elsewhere, by one-line rules
+| ↪ Redirects | Built-in redirect website support, add your own rules
 | 🎨 Colour | Each site tints its window
 |===
 
