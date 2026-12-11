@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// falkon-mcp: MCP server (stdio, no npm deps) that lets Claude drive Falkon over its DevTools
-// port (127.0.0.1:9222), in the manner of Claude in Chrome. Claude works only in the tabs of the
-// « Claude » tab stack, which the tabstack plugin keeps (ask() below talks to it); the tab glows
-// gold while Claude acts. Port closed: notify, wait 5 s, falkon-claude restarts Falkon with it.
+// falkon-mcp: MCP server (stdio, no npm deps) that lets the agent drive Falkon over its DevTools
+// port (127.0.0.1:9222), in the manner of Claude in Chrome. The agent works only in the tabs of the
+// « AI Agent » tab stack, which the tabstack plugin keeps (ask() below talks to it); the tab glows
+// gold while the agent acts. Port closed: notify, wait 5 s, falkon-aiagent restarts Falkon with it.
 // Register: claude mcp add -s user falkon -- ~/bin/falkon-mcp
 'use strict';
 const net = require('node:net');
@@ -11,9 +11,9 @@ const readline = require('node:readline');
 const { execFile, spawn } = require('node:child_process');
 
 const PORT = '127.0.0.1:9222';
-const SOCK = path.join(process.env.XDG_RUNTIME_DIR || '/tmp', 'falkon-claude.sock');
+const SOCK = path.join(process.env.XDG_RUNTIME_DIR || '/tmp', 'falkon-aiagent.sock');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-let current = null;   // the Claude tab used last
+let current = null;   // the AI Agent tab used last
 let stopped = false;  // the user pressed Stop between two tool calls: the next one is refused
 let halt = null;      // ends the tool call in progress when the user presses Stop
 let active = null;    // the tab of the tool call in progress
@@ -40,21 +40,21 @@ const json = async what => (await fetch(`http://${PORT}/json/${what}`)).json();
 async function up() {
   try { await json('version'); return; } catch {}
   starting ??= (async () => {
-    spawn('notify-send', ['-a', 'Falkon', '-i', 'falkon', 'Falkon restarts for Claude in 5 s'], { stdio: 'ignore' }).on('error', () => {});
+    spawn('notify-send', ['-a', 'Falkon', '-i', 'falkon', 'Falkon restarts for the agent in 5 s'], { stdio: 'ignore' }).on('error', () => {});
     await sleep(5000);
-    await new Promise((resolve, reject) => execFile(path.join(__dirname, 'falkon-claude'), (err, out, errOut) =>
+    await new Promise((resolve, reject) => execFile(path.join(__dirname, 'falkon-aiagent'), (err, out, errOut) =>
       err ? reject(new Error(errOut.trim() || err.message)) : resolve(out)));
   })().finally(() => { starting = null; });
   await starting;
 }
 
 // Falkon shows alert, confirm and prompt as its own dialogs, which wait for the user and freeze
-// the page: in Claude's tabs they answer at once (OK, Cancel, nothing) and tell Claude what they said
+// the page: in the agent's tabs they answer at once (OK, Cancel, nothing) and tell the agent what they said
 const MARK = '\u2063dialog';
 const DIALOGS = `(() => {
   const say = (type, message, answer, value) => { console.debug('${'\\u2063'}dialog', type, String(message ?? ''), answer); return value; };
   window.alert = m => say('alert', m, 'OK');
-  window.confirm = m => say('confirm', m, 'Cancel (Claude cannot press OK: use javascript to change confirm)', false);
+  window.confirm = m => say('confirm', m, 'Cancel (the agent cannot press OK: use javascript to change confirm)', false);
   window.prompt = m => say('prompt', m, 'no answer', null);
 })()`;
 
@@ -77,7 +77,7 @@ async function session(target) {
     if (p) {
       s.pending.delete(m.id);
       m.error ? p.reject(new Error(`${p.method}: ${m.error.message}`)) : p.resolve(m.result);
-    } else if (m.method === 'Runtime.bindingCalled' && m.params.name === 'falkonClaudeStop') {
+    } else if (m.method === 'Runtime.bindingCalled' && m.params.name === 'falkonAiagentStop') {
       if (halt) halt(); else stopped = true;
     } else if (m.method === 'Runtime.consoleAPICalled' && m.params.args[0]?.value === MARK) {
       const [, type, message, answer] = m.params.args.map(x => x.value);
@@ -112,26 +112,26 @@ async function session(target) {
   await s.send('Network.enable').catch(() => {});
   await s.send('Page.addScriptToEvaluateOnNewDocument', { source: DIALOGS }).catch(() => {});
   await s.send('Runtime.evaluate', { expression: DIALOGS }).catch(() => {});
-  await s.send('Runtime.addBinding', { name: 'falkonClaudeStop' }).catch(() => {});
+  await s.send('Runtime.addBinding', { name: 'falkonAiagentStop' }).catch(() => {});
   return s;
 }
 
-// the Claude tabs, in bar order: [{id, title, url, webSocketDebuggerUrl}]; no url: not loaded yet
-async function claudeTabs() {
+// the AI Agent tabs, in bar order: [{id, title, url, webSocketDebuggerUrl}]; no url: not loaded yet
+async function agentTabs() {
   const ids = (await ask('list')).split(' ').filter(x => x !== '-');
   const targets = await json('list');
   return ids.map(id => targets.find(t => t.id === id) || { id, title: '', url: '' });
 }
 
-// the session of tabId, else of the tab used last, else of a new Claude tab
+// the session of tabId, else of the tab used last, else of a new AI Agent tab
 async function tab(tabId) {
   await up();
-  let tabs = await claudeTabs();
-  if (tabId && !tabs.some(t => t.id === tabId)) throw new Error(`${tabId} is not a Claude tab: see tabs`);
+  let tabs = await agentTabs();
+  if (tabId && !tabs.some(t => t.id === tabId)) throw new Error(`${tabId} is not an AI Agent tab: see tabs`);
   let id = tabId || (tabs.some(t => t.id === current) ? current : tabs.at(-1)?.id);
   if (!id) {
     id = await ask('open about:blank');
-    tabs = await claudeTabs();
+    tabs = await agentTabs();
   }
   const at = tabs.findIndex(t => t.id === id);
   let target = tabs[at];
@@ -139,7 +139,7 @@ async function tab(tabId) {
     await ask('show ' + id);
     for (let i = 0; i < 40 && !target?.url; i++) {
       await sleep(250);
-      target = (await claudeTabs())[at];
+      target = (await agentTabs())[at];
     }
     if (!target?.url) throw new Error(`tab ${id} did not load`);
   }
@@ -229,11 +229,11 @@ async function press(s, combo) {
   const code = key.length === 1 && /[a-z]/i.test(key) ? 'Key' + key.toUpperCase() : key;
   if (modifiers & 3) text = undefined;  // ctrl/alt: a shortcut, not text
   const ev = { key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers };
-  const own = key === 'Escape';  // Claude's own Escape must not press Stop
-  if (own) await evaluate(s, 'window.falkonClaudeKeys = true').catch(() => {});
+  const own = key === 'Escape';  // the agent's own Escape must not press Stop
+  if (own) await evaluate(s, 'window.falkonAiagentKeys = true').catch(() => {});
   await s.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', text, ...ev });
   await s.send('Input.dispatchKeyEvent', { type: 'keyUp', ...ev });
-  if (own) await evaluate(s, 'window.falkonClaudeKeys = false').catch(() => {});
+  if (own) await evaluate(s, 'window.falkonAiagentKeys = false').catch(() => {});
 }
 
 // the page's text (its main part when it has one), then each frame of the same site
@@ -245,13 +245,13 @@ const TEXT = `(function text(d) {
   return t;
 })(document)`;
 
-// --- Claude's cursor: a gold arrow over the page (no pointer events), a ring where it clicks
+// --- the agent's cursor: a gold arrow over the page (no pointer events), a ring where it clicks
 const CURSOR = `(x, y, click) => {
   const gold = '#c69a3f', top = 'position:fixed;z-index:2147483647;pointer-events:none;';
-  let c = document.getElementById('falkon-claude-cursor');
+  let c = document.getElementById('falkon-aiagent-cursor');
   if (!c) {
     c = document.createElement('div');
-    c.id = 'falkon-claude-cursor';
+    c.id = 'falkon-aiagent-cursor';
     c.setAttribute('aria-hidden', 'true');
     c.style.cssText = top + 'left:0;top:0;transition:left .25s ease-out,top .25s ease-out,opacity .4s;filter:drop-shadow(0 0 3px rgba(198,154,63,.8))';
     const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), path = document.createElementNS(ns, 'path');
@@ -282,23 +282,23 @@ async function cursor(s, x, y, click = false) {  // shown before the real events
   await sleep(click ? 280 : 250);
 }
 
-// while Claude acts: a thin gold glow inside the page's edges and a Stop button (or Escape);
+// while the agent acts: a thin gold glow inside the page's edges and a Stop button (or Escape);
 // it fades 1.5 s after the last action, so it stays on through a run of them
 const FRAME = `(on) => {
-  let f = document.getElementById('falkon-claude-frame');
+  let f = document.getElementById('falkon-aiagent-frame');
   if (!f) {
     f = document.createElement('div');
-    f.id = 'falkon-claude-frame';
+    f.id = 'falkon-aiagent-frame';
     f.setAttribute('aria-hidden', 'true');
     f.style.cssText = 'position:fixed;inset:0;z-index:2147483646;pointer-events:none;visibility:hidden;opacity:0;transition:opacity .3s;' +
       'box-shadow:inset 0 0 0 1.5px rgba(198,154,63,.9),inset 0 0 22px rgba(198,154,63,.4)';
     const b = document.createElement('button');
-    b.textContent = '\\u25a0 Stop Claude \\u00b7 Esc';
+    b.textContent = '\\u25a0 Stop AI Agent \\u00b7 Esc';
     b.style.cssText = 'position:absolute;left:50%;bottom:16px;transform:translateX(-50%);pointer-events:auto;cursor:pointer;margin:0;' +
       'font:12px system-ui,sans-serif;letter-spacing:.04em;color:#c69a3f;background:rgba(26,23,18,.88);border:1px solid #c69a3f;border-radius:6px;padding:5px 12px';
-    const stop = () => { if (f.style.visibility === 'visible' && window.falkonClaudeStop) window.falkonClaudeStop(''); };
+    const stop = () => { if (f.style.visibility === 'visible' && window.falkonAiagentStop) window.falkonAiagentStop(''); };
     b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); stop(); });
-    addEventListener('keydown', e => { if (e.key === 'Escape' && !window.falkonClaudeKeys) stop(); }, true);
+    addEventListener('keydown', e => { if (e.key === 'Escape' && !window.falkonAiagentKeys) stop(); }, true);
     f.append(b);
     document.documentElement.append(f);
   }
@@ -309,8 +309,8 @@ const FRAME = `(on) => {
 
 const frame = (s, on) => evaluate(s, `(${FRAME})(${on})`).catch(() => {});
 
-// Claude's marks (cursor, frame) are left out of its screenshots
-const hideCursor = (s, hidden) => evaluate(s, `for (const id of ['falkon-claude-cursor', 'falkon-claude-frame']) {
+// the agent's marks (cursor, frame) are left out of its screenshots
+const hideCursor = (s, hidden) => evaluate(s, `for (const id of ['falkon-aiagent-cursor', 'falkon-aiagent-frame']) {
   const c = document.getElementById(id); if (c) c.style.display = '${hidden ? 'none' : ''}'; }`).catch(() => {});
 
 // --- the accessibility tree, as an indented outline with refs
@@ -373,11 +373,11 @@ async function outline(s, filter, ref, depthMax = Infinity, maxChars = 50000) {
 }
 
 // --- the tools
-const tabIdProp = { tabId: { type: 'string', description: 'A Claude tab id (from tabs); default: the tab used last, or a new one' } };
+const tabIdProp = { tabId: { type: 'string', description: 'An AI Agent tab id (from tabs); default: the tab used last, or a new one' } };
 const refProp = { ref: { type: 'string', description: 'Element ref from read_page, e.g. "e42"' } };
 const TOOLS = {
   tabs: {
-    description: 'List, open, show or close the tabs of the « Claude » tab stack in Falkon. Claude works only in these tabs, never in the user\'s own. Call it first to see what is open.',
+    description: 'List, open, show or close the tabs of the « AI Agent » tab stack in Falkon. The agent works only in these tabs, never in the user\'s own. Call it first to see what is open.',
     schema: { action: { type: 'string', enum: ['list', 'new', 'show', 'close'], description: 'list (default); new: open a tab (url); show: bring a tab to the front for the user; close' },
       url: { type: 'string' }, ...tabIdProp },
     async run({ action = 'list', url, tabId }) {
@@ -390,12 +390,12 @@ const TOOLS = {
         if (action === 'show') current = tabId;
       }
       if (action === 'new') await sleep(500);
-      const tabs = await claudeTabs();
-      return tabs.length ? tabs.map(t => `${t.id}${t.id === current ? ' (current)' : ''}  ${t.url ? `${t.title}  ${t.url}` : '(not loaded: it loads when used)'}`).join('\n') : 'No Claude tab: navigate or tabs new opens one.';
+      const tabs = await agentTabs();
+      return tabs.length ? tabs.map(t => `${t.id}${t.id === current ? ' (current)' : ''}  ${t.url ? `${t.title}  ${t.url}` : '(not loaded: it loads when used)'}`).join('\n') : 'No AI Agent tab: navigate or tabs new opens one.';
     },
   },
   navigate: {
-    description: 'Go to a URL in a Claude tab and wait for it to load; "back" and "forward" move in its history.',
+    description: 'Go to a URL in an AI Agent tab and wait for it to load; "back" and "forward" move in its history.',
     schema: { url: { type: 'string' }, ...tabIdProp }, required: ['url'],
     async run({ url, tabId }, s) {
       if (url === 'back' || url === 'forward') await evaluate(s, `history.${url}()`);
@@ -516,7 +516,7 @@ const TOOLS = {
     },
   },
   network: {
-    description: 'The tab\'s network requests since Claude first used it (method, status, type, URL). pattern: a regexp filter on them; clear: empty the list after reading.',
+    description: 'The tab\'s network requests since the agent first used it (method, status, type, URL). pattern: a regexp filter on them; clear: empty the list after reading.',
     schema: { pattern: { type: 'string' }, clear: { type: 'boolean' }, ...tabIdProp },
     async run({ pattern, clear }, s) {
       const re = pattern ? new RegExp(pattern, 'i') : null;
@@ -560,7 +560,7 @@ const TOOLS = {
         clip.x += v.pageX;
         clip.y += v.pageY;
       }
-      await hideCursor(s, true);  // the picture shows the page, not Claude's cursor
+      await hideCursor(s, true);  // the picture shows the page, not the agent's cursor
       const shot = s.send('Page.captureScreenshot', { format: 'jpeg', quality: 80, ...(clip && { clip }) });
       const late = sleep(8000).then(() => { throw new Error('no picture: Falkon did not paint the tab (its window minimised?)'); });
       const { data } = await Promise.race([shot, late]).finally(() => hideCursor(s, false));
@@ -577,7 +577,7 @@ const TOOLS = {
     },
   },
   console: {
-    description: 'Console messages and uncaught errors of the tab since Claude first used it. pattern: a regexp filter; clear: empty the list after reading.',
+    description: 'Console messages and uncaught errors of the tab since the agent first used it. pattern: a regexp filter; clear: empty the list after reading.',
     schema: { pattern: { type: 'string' }, clear: { type: 'boolean' }, ...tabIdProp },
     async run({ pattern, clear }, s) {
       const re = pattern ? new RegExp(pattern, 'i') : null;
@@ -622,7 +622,7 @@ async function handle(m) {
   if (method === 'initialize') {
     return reply(id, { protocolVersion: params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} },
       serverInfo: { name: 'falkon', version: '1.0' },
-      instructions: 'Drives the user\'s Falkon browser (logged in as the user). Work only in the Claude tabs: tabs lists them, navigate opens one when there is none. read_page gives refs for click and type.' });
+      instructions: 'Drives the user\'s Falkon browser (logged in as the user). Work only in the AI Agent tabs: tabs lists them, navigate opens one when there is none. read_page gives refs for click and type.' });
   }
   if (method === 'ping') return reply(id, {});
   if (method === 'tools/list') {

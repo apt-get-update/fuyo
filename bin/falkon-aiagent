@@ -1,9 +1,9 @@
 #!/bin/sh
-# falkon-claude: restart Falkon with its DevTools port on 127.0.0.1 only, for falkon-mcp (Claude).
+# falkon-aiagent: restart Falkon with its DevTools port on 127.0.0.1 only, for falkon-mcp (the agent).
 # Falkon quits through the tabstack plugin's socket, as File > Quit does: it saves the session,
 # so every tab comes back. The port stays open until Falkon is started again without this.
 port=127.0.0.1:9222
-sock=${XDG_RUNTIME_DIR:-/tmp}/falkon-claude.sock
+sock=${XDG_RUNTIME_DIR:-/tmp}/falkon-aiagent.sock
 
 if [ -S "$sock" ]; then
     pid=$(python3 -c 'import socket, sys
@@ -12,11 +12,11 @@ print(s.makefile().readline().strip())' "$sock") || exit 1
     i=0
     while kill -0 "$pid" 2>/dev/null; do
         i=$((i + 1))
-        [ $i -gt 60 ] && { echo "falkon-claude: Falkon did not quit (a download still running?)" >&2; exit 1; }
+        [ $i -gt 60 ] && { echo "falkon-aiagent: Falkon did not quit (a download still running?)" >&2; exit 1; }
         sleep 0.5
     done
 elif pgrep -x falkon >/dev/null; then
-    echo "falkon-claude: Falkon runs without the tabstack plugin: quit it, then run falkon-claude" >&2
+    echo "falkon-aiagent: Falkon runs without the tabstack plugin: quit it, then run falkon-aiagent" >&2
     exit 1
 fi
 
@@ -24,7 +24,7 @@ QTWEBENGINE_REMOTE_DEBUGGING=$port setsid -f falkon >/dev/null 2>&1
 i=0
 until curl -sf "http://$port/json/version" >/dev/null; do
     i=$((i + 1))
-    [ $i -gt 60 ] && { echo "falkon-claude: no DevTools port after 30 s" >&2; exit 1; }
+    [ $i -gt 60 ] && { echo "falkon-aiagent: no DevTools port after 30 s" >&2; exit 1; }
     sleep 0.5
 done
-echo "falkon-claude: Falkon is back, DevTools on $port"
+echo "falkon-aiagent: Falkon is back, DevTools on $port"

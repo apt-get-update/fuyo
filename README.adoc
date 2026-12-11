@@ -88,7 +88,7 @@ make phone-dials PHONE=jolla     # the desktop's Speed Dial, folders too, to the
 | image:plugins/startpage/icon.svg[startpage,32] `startpage` | Speed Dial at `extension://startpage/`, Noctalia colours and wallpaper
 | image:docs/icons/redirect.svg[redirect,32] `redirect` | Sites open elsewhere, by rules of one line each (`youtube.com youtu.be = https://yewtu.be`); YouTube on Invidious by default, embeds too
 | image:docs/icons/mail.svg[mail,32] `mail` | Mail on the shoulders of giants: mbsync, notmuch, msmtp; see below
-| image:docs/icons/claude.png[claude,32] `claude` | Claude Code drives Falkon in its own gold « Claude » tab stack (needs `tabstack`); see below
+| image:plugins/aiagent/icon.svg[aiagent,32] `aiagent` | An AI agent drives Falkon in its own gold « AI Agent » tab stack, through any MCP client (needs `tabstack`); see below
 |===
 
 == Mail
@@ -135,9 +135,9 @@ A number repeats a key (`5j`); `?` shows them all; scroll step and speed are in 
 | `gm` `gM` | the page, a link in mpv | `za` `zs` | fold a stack, next stack
 |===
 
-== Claude
+== AI Agent
 
-Claude Code drives Falkon through link:bin/falkon-mcp[`falkon-mcp`], an MCP server (Node, no npm). Register it once:
+An AI agent drives Falkon through link:bin/falkon-mcp[`falkon-mcp`], an MCP server (stdio, Node, no npm): any MCP client can use it. For Claude Code, register it once:
 
 [source,sh]
 ----
@@ -147,16 +147,16 @@ claude mcp add -s user falkon -- ~/bin/falkon-mcp
 [source,mermaid]
 ----
 flowchart LR
-  C["fa:fa-terminal Claude Code"] <-- stdio --> F["falkon-mcp"]
-  F <-- "DevTools, 127.0.0.1:9222" --> T["fa:fa-window-maximize « Claude » tabs"]
-  F <-- falkon-claude.sock --> P["fa:fa-puzzle-piece claude plugin<br>gold stack, glow, Stop"]
-  F -. port closed .-> R["fa:fa-rotate falkon-claude<br>restarts Falkon"]
+  C["fa:fa-terminal MCP client"] <-- stdio --> F["falkon-mcp"]
+  F <-- "DevTools, 127.0.0.1:9222" --> T["fa:fa-window-maximize « AI Agent » tabs"]
+  F <-- falkon-aiagent.sock --> P["fa:fa-puzzle-piece aiagent plugin<br>gold stack, glow, Stop"]
+  F -. port closed .-> R["fa:fa-rotate falkon-aiagent<br>restarts Falkon"]
 ----
 
-* Claude works only in the tabs of a gold « Claude » stack, never in yours.
-* While it acts, its tab and the page's edges glow gold and its cursor shows; « Stop Claude » (or Escape) stops it.
+* The agent works only in the tabs of a gold « AI Agent » stack, never in yours.
+* While it acts, its tab and the page's edges glow gold and its cursor shows; « Stop AI Agent » (or Escape) stops it.
 * Tools: tabs, navigate, read_page (accessibility tree with refs), get_page_text, click, type, hover, drag, scroll, form_input, file_upload, screenshot, javascript, console, network, wait.
-* It needs Falkon's DevTools port, on 127.0.0.1:9222 only. When the port is closed it notifies, waits 5 s and runs link:bin/falkon-claude[`falkon-claude`]: Falkon quits as File → Quit does (the session is saved) and starts again with the port, until you next start it without.
+* It needs Falkon's DevTools port, on 127.0.0.1:9222 only. When the port is closed it notifies, waits 5 s and runs link:bin/falkon-aiagent[`falkon-aiagent`]: Falkon quits as File → Quit does (the session is saved) and starts again with the port, until you next start it without.
 
 Needs `nodejs`, `curl`, `libnotify`.
 

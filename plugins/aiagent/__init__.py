@@ -1,9 +1,9 @@
-# Claude: lets Claude Code drive Falkon in its own tabs, through falkon-mcp (an MCP server,
+# AI Agent: lets an AI agent drive Falkon in its own tabs, through falkon-mcp (an MCP server,
 # bin/ of this repo) and Falkon's DevTools port. falkon-mcp asks here through
-# $XDG_RUNTIME_DIR/falkon-claude.sock, one line each way: list | open URL | show ID | close ID |
+# $XDG_RUNTIME_DIR/falkon-aiagent.sock, one line each way: list | open URL | show ID | close ID |
 # busy ID 0/1 | quit (ID: the page's DevTools id; quit answers Falkon's pid).
-# Claude's tabs live in one « Claude » stack (needs the Tab stacks plugin), kept even with one
-# tab: gold while Claude acts (and the tab it acts in glows), dim when it is done. Errors: claude.log next to extensions.ini.
+# The agent's tabs live in one « AI Agent » stack (needs the Tab stacks plugin), kept even with one
+# tab: gold while the agent acts (and the tab it acts in glows), dim when it is done. Errors: aiagent.log next to extensions.ini.
 import functools
 import os
 import sys
@@ -18,10 +18,10 @@ from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtNetwork import QLocalServer
 from PySide6.QtWidgets import QApplication, QWidget
 
-KEY = 'claude'   # the stack's id
+KEY = 'aiagent'   # the stack's id
 GOLD = '#c69a3f'
-IDLE = '#7d7056'  # the stack while Claude does nothing: gold gone dim
-SOCKET = os.path.join(os.environ.get('XDG_RUNTIME_DIR') or '/tmp', 'falkon-claude.sock')
+IDLE = '#7d7056'  # the stack while the agent does nothing: gold gone dim
+SOCKET = os.path.join(os.environ.get('XDG_RUNTIME_DIR') or '/tmp', 'falkon-aiagent.sock')
 PLUGIN = None
 LOG = None
 
@@ -75,12 +75,12 @@ class Glow(QWidget):
             PLUGIN.paint(self.window_, self.parentWidget(), p)
 
 
-class Claude(Falkon.PluginInterface, QtCore.QObject):
+class AIAgent(Falkon.PluginInterface, QtCore.QObject):
     # Falkon makes this object without calling QObject's __init__: connect lambdas only
     def init(self, state, settingsPath):
         global PLUGIN, LOG
         PLUGIN = self
-        LOG = os.path.join(settingsPath, 'claude.log')
+        LOG = os.path.join(settingsPath, 'aiagent.log')
         self.busy = {}    # tab -> when its glow ends
         self.lit = None   # the stack's colour now: gold (busy) or dim
         self.glows = {}   # window -> Glow
@@ -131,7 +131,7 @@ class Claude(Falkon.PluginInterface, QtCore.QObject):
                 QTimer.singleShot(100, lambda: Falkon.MainApplication.instance().quitApplication())
 
     def tabs(self):
-        """DevTools id -> tab, for the tabs of the Claude stack, in every window."""
+        """DevTools id -> tab, for the tabs of the AI Agent stack, in every window."""
         ts = stacks()
         if ts is None:
             return {}
@@ -141,17 +141,17 @@ class Claude(Falkon.PluginInterface, QtCore.QObject):
     @guard
     def answer(self, cmd, arg=''):
         if cmd == 'quit':
-            return str(os.getpid())  # falkon-claude waits for it to end
+            return str(os.getpid())  # falkon-aiagent waits for it to end
         ts = stacks()
         if ts is None:
-            return 'error: Claude needs the Tab stacks plugin: tick it in Preferences > Extensions'
+            return 'error: AI Agent needs the Tab stacks plugin: tick it in Preferences > Extensions'
         tabs = self.tabs()
         if cmd == 'list':
             return ' '.join(tabs) or '-'
         if cmd == 'open':
             window = Falkon.MainApplication.instance().getWindow()
             if KEY not in ts.stacks:
-                ts.register(KEY, 'Claude', GOLD if self.busy else IDLE, keep=True)
+                ts.register(KEY, 'AI Agent', GOLD if self.busy else IDLE, keep=True)
             ms = ts.members(window, KEY)
             tw = window.tabWidget()
             tab = tw.webTab(tw.addView(QUrl(arg or 'about:blank'), Falkon.Qz.NT_SelectedTab))
@@ -163,7 +163,7 @@ class Claude(Falkon.PluginInterface, QtCore.QObject):
             return tab.webView().page().devToolsId()
         tab = tabs.get(arg.split(' ')[0])
         if tab is None:
-            return 'error: not a Claude tab'
+            return 'error: not an AI Agent tab'
         window = tab.browserWindow()
         if cmd == 'show':
             window.tabWidget().setCurrentIndex(tab.tabIndex())
@@ -178,7 +178,7 @@ class Claude(Falkon.PluginInterface, QtCore.QObject):
         return 'ok'
 
     def light(self):
-        """The stack gold while Claude acts, dim once done (only when it changes)."""
+        """The stack gold while the agent acts, dim once done (only when it changes)."""
         ts = stacks()
         color = GOLD if self.busy else IDLE
         if ts and KEY in ts.stacks and (self.lit != color or ts.stacks[KEY]['color'] != color):
@@ -228,4 +228,4 @@ class Claude(Falkon.PluginInterface, QtCore.QObject):
                 p.drawPath(path)
 
 
-Falkon.registerPlugin(Claude())
+Falkon.registerPlugin(AIAgent())
