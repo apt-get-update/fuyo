@@ -31,7 +31,7 @@ cd %{src}
 install -Dm755 %{name} %{buildroot}%{_bindir}/%{name}
 install -d %{buildroot}%{_datadir}/%{name}
 cp -r qml data %{buildroot}%{_datadir}/%{name}/
-rm -rf %{buildroot}%{_datadir}/%{name}/qml/.claude # a tool's scratch folder, if any
+find %{buildroot} -name .claude -prune -exec rm -rf {} + # a tool's scratch folders, if any
 install -d %{buildroot}%{_datadir}/%{name}/translations # Keel's SailfishApp loads fuyo-<lang>.qm there
 install -m644 translations/*.qm %{buildroot}%{_datadir}/%{name}/translations/
 install -Dm644 %{name}.desktop %{buildroot}%{_datadir}/applications/%{name}.desktop
