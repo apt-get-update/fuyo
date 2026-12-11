@@ -8,7 +8,6 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
-#include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQuickView>
@@ -16,14 +15,12 @@
 #include <QLocale>
 #include <QTimer>
 #include <QTranslator>
-#include <memory>
 #include <QtWebEngineQuick/qquickwebengineprofile.h>
 #include <QtWebEngineQuick/qtwebenginequickglobal.h>
 #include <sailfishapp.h>
 
 #include "adblock/blocker.h"
 #include "interceptor.h"
-#include "keyboard.h"
 #include "store.h"
 
 int main(int argc, char **argv)
@@ -42,12 +39,6 @@ int main(int argc, char **argv)
     QCoreApplication::setOrganizationName("dragon");
     QCoreApplication::setApplicationName("fuyo");
     QCoreApplication::setApplicationVersion(FUYO_VERSION); // fuyo.spec's, through build.sh
-    // The keyboard's link (keyboard.h): served before the app exists, as Ryūgin does (the
-    // keyboard's plugin connects as the app starts, once).
-    const QString keyboardPath = QDir(qEnvironmentVariable("XDG_RUNTIME_DIR", "/tmp")).filePath("fuyo-keyboard");
-    if (qEnvironmentVariableIsEmpty("FLATPAK_MALIIT_CONTAINER_DBUS"))
-        qputenv("FLATPAK_MALIIT_CONTAINER_DBUS", ("unix:path=" + keyboardPath).toLocal8Bit());
-    Container &keyboard = *new Container(keyboardPath);
     QGuiApplication *app = SailfishApp::application(argc, argv);
 
     // One Fuyō: a link from another app while it runs goes to it over D-Bus (a second one would
@@ -102,16 +93,7 @@ int main(int argc, char **argv)
             if (!keep.contains(f))
                 QFile::remove(data + "/thumbs/" + f);
     }
-    // The sites see the ambience's scheme (CSS prefers-color-scheme), dark on a dark ambience:
-    // QtWebEngine 6.8 takes Qt's colour scheme, which Keel leaves unknown (light to every
-    // site), so Blink's own setting instead, read as the engine starts (before the profile).
     QQuickView *view = SailfishApp::createView();
-    QQmlComponent theme(view->engine());
-    theme.setData("import QtQml\nimport Sailfish.Silica 1.0\n"
-                  "QtObject { readonly property bool dark: Theme.colorScheme === Theme.LightOnDark }", QUrl());
-    const std::unique_ptr<QObject> ambience(theme.create());
-    if (ambience && ambience->property("dark").toBool())
-        qputenv("QTWEBENGINE_CHROMIUM_FLAGS", qgetenv("QTWEBENGINE_CHROMIUM_FLAGS") + " --blink-settings=preferredColorScheme=0");
 
     QQuickWebEngineProfile *profile = QQuickWebEngineProfile::defaultProfile();
     profile->setOffTheRecord(false); // Qt 6's default profile keeps nothing on disk, cookies included
@@ -124,12 +106,7 @@ int main(int argc, char **argv)
     store.attach(profile); // user agent, cookies, downloads
     bus.registerObject("/", &store, QDBusConnection::ExportScriptableSlots);
 
-    // Fuyō's own modules first (imports/): Keel's pickers with Jolla's Downloads and File system.
-    view->engine()->addImportPath(qml + "/../imports");
-    // The card's close: Keel calls Qt.quit(); out of the event loop at once (as Ryūgin).
-    QObject::connect(view->engine(), &QQmlEngine::quit, app, [] { QCoreApplication::exit(0); }, Qt::QueuedConnection);
     view->rootContext()->setContextProperty("store", &store);
-    view->rootContext()->setContextProperty("keyboard", &keyboard);
     view->rootContext()->setContextProperty("adblock", &adblock);
     view->rootContext()->setContextProperty("startUrl", links.isEmpty() ? qEnvironmentVariable("FUYO_URL") : links.last());
     view->rootContext()->setContextProperty("perf", qEnvironmentVariableIsSet("FUYO_PERF"));

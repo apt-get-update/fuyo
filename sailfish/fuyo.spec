@@ -6,9 +6,10 @@ Release:    1
 Summary:    Web browser, after KDE's Falkon
 License:    GPL-3.0-or-later
 URL:        https://github.com/apt-get-update/fuyo
-Requires:   shipwright-keel-silica
-Requires:   shipwright-keel-sailfishapp
+Requires:   shipwright-keel-silica >= 0.1.0-36.2
+Requires:   shipwright-keel-sailfishapp >= 0.1.0-17.1
 Requires:   shipwright-keel-platform-webview
+Requires:   shipwright-keel-platform-pickers >= 0.1.0-22.1
 Requires:   qt6-qtdeclarative
 Requires:   qt6-qtwebengine >= 6.8.4
 Requires:   qt6-qtwayland
@@ -29,7 +30,7 @@ EasyList through Falkon's AdBlock core.
 cd %{src}
 install -Dm755 %{name} %{buildroot}%{_bindir}/%{name}
 install -d %{buildroot}%{_datadir}/%{name}
-cp -r qml data imports %{buildroot}%{_datadir}/%{name}/ # imports/: a link to Keel's pickers plugin, kept a link
+cp -r qml data %{buildroot}%{_datadir}/%{name}/
 rm -rf %{buildroot}%{_datadir}/%{name}/qml/.claude # a tool's scratch folder, if any
 install -d %{buildroot}%{_datadir}/%{name}/translations # Keel's SailfishApp loads fuyo-<lang>.qm there
 install -m644 translations/*.qm %{buildroot}%{_datadir}/%{name}/translations/

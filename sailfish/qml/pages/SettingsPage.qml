@@ -85,7 +85,7 @@ Page {
         anchors.fill: parent
         contentHeight: column.height + Theme.paddingLarge
 
-        Pulley {
+        PullDownMenu {
             MenuItem { text: qsTr("Clear…"); onClicked: pageStack.push(clearDialog) }
         }
 

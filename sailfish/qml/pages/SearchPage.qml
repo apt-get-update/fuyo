@@ -15,7 +15,7 @@ Page {
         header: PageHeader { title: qsTr("Search engines") }
         model: store.engines
 
-        Pulley {
+        PullDownMenu {
             MenuItem { text: qsTr("Add engine"); onClicked: pageStack.push(editor) }
         }
 

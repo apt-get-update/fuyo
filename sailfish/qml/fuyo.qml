@@ -199,27 +199,6 @@ ApplicationWindow {
         }
     }
 
-    // The keyboard's link (keyboard.h): which way the pages face, and the app in front.
-    readonly property int _angle: {
-        var o = pageStack.currentPage ? pageStack.currentPage.orientation : Orientation.Portrait
-        return o === Orientation.Landscape ? 90 : o === Orientation.PortraitInverted ? 180
-             : o === Orientation.LandscapeInverted ? 270 : 0
-    }
-    readonly property bool _front: Qt.application.state === Qt.ApplicationActive
-    on_AngleChanged: keyboard.set(_angle, _front) // qmllint disable unqualified
-    on_FrontChanged: keyboard.set(_angle, _front) // qmllint disable unqualified
-
-    // The keyboard closed (a swipe down) takes the field's focus with it, as Silica's fields do
-    // under Qt 5 (Keel's kept it): the next tap on the field opens it again (as Ryūgin).
-    Connections {
-        target: Qt.inputMethod
-        function onVisibleChanged() {
-            var item = app.Window.activeFocusItem
-            while (!Qt.inputMethod.visible && item && item.focusOutBehavior === undefined) item = item.parent
-            if (!Qt.inputMethod.visible && item) item.focus = false
-        }
-    }
-
     // A link from another app (over D-Bus, Store::openUrl): a tab, Fuyō to the front.
     Connections {
         target: store // qmllint disable unqualified

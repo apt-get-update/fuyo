@@ -117,7 +117,7 @@ if [ "$1" = rpm ] || [ "$1" = install ]; then
 fi
 
 [ -n "$1" ] || exit 0
-tar cf - fuyo qml data imports translations/*.qm dev.sh | ssh "$1" 'rm -rf fuyo-dev/qml fuyo-dev/data && mkdir -p fuyo-dev && tar xf - -C fuyo-dev'
+tar cf - fuyo qml data translations/*.qm dev.sh | ssh "$1" 'rm -rf fuyo-dev/qml fuyo-dev/data && mkdir -p fuyo-dev && tar xf - -C fuyo-dev'
 # QtWebEngine for a phone without the package (pkcon install qt6-qtwebengine makes it moot).
 ssh "$1" '[ -e /usr/lib64/libQt6WebEngineQuick.so.6 ] || [ -e fuyo-dev/root/usr/lib64/libQt6WebEngineQuick.so.6 ]' ||
     tar cf - .root/usr/lib64 .root/usr/share/qt6/resources .root/usr/share/qt6/translations |

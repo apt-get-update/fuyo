@@ -34,7 +34,7 @@ Page {
         cellHeight: cellWidth * 1.35
         header: Item { width: grid.width; height: Theme.paddingLarge + app.browser.notch } // the count is on the bar; clear of the notch's band
 
-        Pulley {
+        PullDownMenu {
             MenuItem {
                 text: qsTr("Close all tabs")
                 onClicked: remorse.execute(qsTr("Closing all tabs"), function () {

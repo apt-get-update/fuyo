@@ -22,7 +22,7 @@ Page {
         anchors.fill: parent
         contentHeight: column.height + Theme.paddingLarge
 
-        Pulley {
+        PullDownMenu {
             visible: page.logins.length > 0
             MenuItem {
                 text: qsTr("Remove all passwords")

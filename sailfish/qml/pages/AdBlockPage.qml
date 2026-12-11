@@ -33,7 +33,7 @@ Page {
         anchors.fill: parent
         contentHeight: column.height + Theme.paddingLarge
 
-        Pulley {
+        PullDownMenu {
             MenuItem { text: qsTr("Update lists"); onClicked: adblock.update() }
             MenuItem { text: qsTr("Allow a site"); onClicked: pageStack.push(siteEditor) }
             MenuItem { text: qsTr("Add list"); onClicked: pageStack.push(listEditor) }

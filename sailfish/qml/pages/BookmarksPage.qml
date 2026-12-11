@@ -31,7 +31,7 @@ Page {
 
         // In a folder: a new folder there. At the top: the bookmarks in and out as an HTML file
         // (the browsers' common format, as Falkon's Bookmarks Manager), the Speed Dial with them.
-        Pulley {
+        PullDownMenu {
             MenuItem {
                 visible: page.ref !== ""
                 text: qsTr("New folder")

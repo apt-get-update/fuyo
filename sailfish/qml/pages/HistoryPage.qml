@@ -42,7 +42,7 @@ Page {
             }
         }
 
-        Pulley {
+        PullDownMenu {
             MenuItem {
                 text: qsTr("Clear history")
                 onClicked: remorse.execute(qsTr("Clearing history"), function () {

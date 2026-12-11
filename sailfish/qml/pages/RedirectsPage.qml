@@ -39,7 +39,7 @@ Page {
         model: page.rules
         header: PageHeader { title: qsTr("Redirects") }
 
-        Pulley {
+        PullDownMenu {
             MenuItem { text: qsTr("Add redirect"); onClicked: pageStack.push(editor, { index: -1 }) }
         }
         ViewPlaceholder {

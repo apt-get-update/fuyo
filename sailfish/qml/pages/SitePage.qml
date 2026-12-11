@@ -93,8 +93,7 @@ Page {
                 }
             }
 
-            // The site's other options. A tap on an open one closes it; an open one near the
-            // foot scrolls into sight (Keel's menu does neither).
+            // The site's other options.
             Repeater {
                 model: page.options.filter(function (o) { return o.kind !== "zoom" })
                 IconComboBox {
@@ -105,15 +104,6 @@ Page {
                         .concat(modelData.kind === "feature" ? [[3, qsTr("Ask")]] : [])
                     label: modelData.name
                     currentIndex: choices.findIndex(function (c) { return c[0] === modelData.value })
-                    onHeightChanged: if (_menuOpen) {
-                        var bottom = mapToItem(flick.contentItem, 0, height).y
-                        if (bottom > flick.contentY + flick.height) flick.contentY = bottom - flick.height
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        enabled: combo._menuOpen
-                        onClicked: combo.menu.close()
-                    }
                     menu: ContextMenu {
                         Repeater {
                             model: combo.choices
