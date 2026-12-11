@@ -49,19 +49,11 @@ Falkon's own code, carried whole, in a Silica browser on QtWebEngine 6.8 (Chum t
 
 image::docs/shots/sailfish.png[Fuyō on Sailfish OS,300]
 
-On the phone, once: in Settings → Developer tools turn on developer mode (it sets the root password).
-Then, in the Terminal app (Qt 6 from Chum, Keel from https://github.com/apt-get-update/shipwright-open[our fork], all installed in one go):
+On the phone, once: in Settings → Developer tools turn on developer mode (it sets the root password). Then, in the Terminal app, one command (Qt 6 from Chum, Keel from our fork, the app):
 
 [source,sh]
 ----
-devel-su    # root: the password set above
-r=$(. /etc/os-release; echo "$VERSION_ID" | cut -d. -f1,2)_aarch64
-ssu ar chum https://repo.sailfishos.org/obs/sailfishos:/chum/$r/
-ssu ar chum-testing https://repo.sailfishos.org/obs/sailfishos:/chum:/testing/$r/
-pkcon refresh
-curl -L https://github.com/apt-get-update/shipwright-open/releases/download/keel-fork-36.2/keel-fork-36.2.tar | tar x
-curl -LO https://github.com/apt-get-update/fuyo/releases/download/v0.2.1/fuyo-0.2.1.aarch64.rpm
-pkcon install-local keel-fork-36.2/*.rpm fuyo-*.rpm
+devel-su sh -c "$(curl -fsSL https://raw.githubusercontent.com/apt-get-update/fuyo/master/sailfish/install.sh)"
 ----
 
 To build it yourself:
