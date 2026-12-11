@@ -40,7 +40,7 @@ Or take them one by one from store.kde.org: link:store.sh[`./store.sh`] makes on
 When the sea stirs, says Chuang Tzu, the great bird sets out for the Southern Darkness.
 The falcon flew past the last coast that Mountain View and Cupertino rule, found a small boat (a _jolla_, in Finnish) with a sailfish leaping at its bow, and built its nest on the mast.
 
-Falkon's own code, carried whole, in a Silica browser on QtWebEngine 6.8 (Chum testing), in link:sailfish/[`sailfish/`]: the address over the page on glass, tabs as the home screen's covers, the site's colour on the bar, the Speed Dial as the sites' icons (with your desktop's folders).
+Falkon's own code, carried whole, in a Silica browser: link:sailfish/[`sailfish/`].
 
 image::docs/shots/sailfish.png[Fuyō on Sailfish OS,300]
 
