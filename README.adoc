@@ -8,8 +8,7 @@ The falcon rose on the 扶揺 whirlwind and took its feathers one by one: tab st
 
 Far below, the fox cub (Firefox) still chases its burning tail and the hamster (Chrome) still runs its wheel. They were never contenders.
 
-https://www.falkon.org[Falkon] is KDE's browser; 扶揺 Fuyō gives it wings: seven small Python plugins, one gift each like the 七福神 (the Seven Lucky Gods), and a port to Sailfish OS.
-扶揺 is the whirlwind that lifts the great bird Peng (Chuang Tzu, chapter 1).
+https://www.falkon.org[Falkon] is KDE's browser; 扶揺 Fuyō gives it wings.
 
 image:docs/shots/mail.png[Mail,420] image:docs/shots/speeddial.png[Speed Dial,420]
 
