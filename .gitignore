@@ -13,3 +13,4 @@ dist/
 /sailfish/RPMS/
 /sailfish/.rpmbuild/
 /sailfish/tests/.build/
+/sailfish/webengine/.work/
