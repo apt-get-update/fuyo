@@ -4,18 +4,11 @@
 
 Vivaldi is dead. The little songbird sang its four seasons, then winter came and stayed.
 
-The falcon rises on the 扶揺 whirlwind, ninety thousand li, and took the songbird's feathers one by one:
-`tabstack` its accordion stacks, `tint` its tabs in the site's colour, `startpage` its Speed Dial, `mail` its mail client, standing on the shoulders of giants: mbsync, notmuch, msmtp.
-`vim` brought the keys Vimium gave the others, and `redirect` took YouTube out of Mountain View's hands.
+The falcon rose on the 扶揺 whirlwind and took its feathers one by one: tab stacks, the site's colour, a Speed Dial, mail, Vim keys, YouTube freed, an AI agent rides it too, in a gold stack of its own.
 
-Then came the nail in the coffin: Claude rides the falcon now, a gold stack of its own, a gold cursor, a Stop at the edge of the page.
-The last reason to keep the songbird's cage is gone.
+Far below, the fox cub (Firefox) still chases its burning tail and the hamster (Chrome) still runs its wheel. They were never contenders.
 
-Far below, the fox cub (Firefox) still chases its own burning tail, and the hamster (Chrome) still runs its shiny wheel for its keepers in Mountain View.
-Neither ever left the burrow. They were never contenders.
-
-https://www.falkon.org[Falkon] is KDE's browser; 扶揺 Fuyō is seven small Python plugins that give it wings.
-扶揺 (fuyō) is the whirlwind that carries the great bird Peng ninety thousand li up (Chuang Tzu, chapter 1).
+https://www.falkon.org[Falkon] is KDE's browser; 扶揺 Fuyō gives it wings.
 
 image:docs/shots/mail.png[Mail,420] image:docs/shots/speeddial.png[Speed Dial,420]
 
@@ -39,6 +32,44 @@ image::docs/shots/extensions.png[Preferences → Extensions,480]
 
 Or take them one by one from store.kde.org: link:store.sh[`./store.sh`] makes one zip per extension in `dist/` for it.
 
+== ⛵ Sailfish OS
+
+When the sea stirs, says Chuang Tzu, the great bird sets out for the Southern Darkness.
+The falcon flew past the last coast, found a small boat (a _jolla_, in Finnish) with a sailfish leaping at its bow, and built its nest on the mast.
+
+Falkon's own code, carried whole, in a Silica browser: link:sailfish/[`sailfish/`].
+
+image::docs/shots/sailfish.png[Fuyō on Sailfish OS,300]
+
+image:docs/shots/sailfish-tabs.png[Tabs as the home screen's covers,300] image:docs/shots/sailfish-menu.png[The page menu,300] image:docs/shots/sailfish-settings.png[Settings,300]
+
+[cols="1,4"]
+|===
+| 🦅 Falkon | Falkon inside: its AdBlock, bookmarks, history and search engines
+| 🌐 Chromium | QtWebEngine 6.8, Chromium's engine; Sailfish's own browser is Gecko
+| 🐒 Userscripts | Greasemonkey scripts support
+| 🛡 AdBlock | Filter lists, with element hiding
+| ↪ Redirects | Built-in redirect website support, add your own rules
+| 🎨 Colour | Each site tints its window
+|===
+
+Turn on developer mode (Settings → Developer tools, it sets the root password), then in the Terminal app:
+
+[source,sh]
+----
+devel-su sh -c "$(curl -fsSL https://raw.githubusercontent.com/apt-get-update/fuyo/master/sailfish/install.sh)"
+----
+
+It installs Qt 6 and QtWebEngine (from Chum), https://github.com/apt-get-update/shipwright-open[our fork of Keel] and Fuyō. Read the https://github.com/apt-get-update/fuyo/blob/master/sailfish/install.sh[script] first if you like.
+
+To build it yourself:
+
+[source,sh]
+----
+make phone-install PHONE=jolla   # build and install it (sailfish/build.sh: Ryūgin's sysroot)
+make phone-dials PHONE=jolla     # the desktop's Speed Dial, folders too, to the phone
+----
+
 == Extensions
 
 [cols="1,4"]
@@ -47,9 +78,9 @@ Or take them one by one from store.kde.org: link:store.sh[`./store.sh`] makes on
 | image:docs/icons/tint.svg[tint,32] `tint` | The current tab, the navigation bar and (in Umbriel, a rule in `~/.config/umbriel/falkon.toml`) the window border take the site's colour
 | image:docs/icons/vim.svg[vim,32] `vim` | Vim keys in every page (`?` lists them); `gm`/`gM` play the page or a hinted link in mpv
 | image:plugins/startpage/icon.svg[startpage,32] `startpage` | Speed Dial at `extension://startpage/`, Noctalia colours and wallpaper
-| image:docs/icons/redirect.svg[redirect,32] `redirect` | YouTube pages and embeds open on an Invidious instance (set yours in its settings)
+| image:docs/icons/redirect.svg[redirect,32] `redirect` | Sites open elsewhere, by rules of one line each (`youtube.com youtu.be = https://yewtu.be`); YouTube on Invidious by default, embeds too
 | image:docs/icons/mail.svg[mail,32] `mail` | Mail on the shoulders of giants: mbsync, notmuch, msmtp; see below
-| image:docs/icons/claude.png[claude,32] `claude` | Claude Code drives Falkon in its own gold « Claude » tab stack (needs `tabstack`); see below
+| image:plugins/aiagent/icon.svg[aiagent,32] `aiagent` | An AI agent drives Falkon in its own gold « AI Agent » tab stack, through any MCP client (needs `tabstack`); see below
 |===
 
 == Mail
@@ -96,9 +127,9 @@ A number repeats a key (`5j`); `?` shows them all; scroll step and speed are in 
 | `gm` `gM` | the page, a link in mpv | `za` `zs` | fold a stack, next stack
 |===
 
-== Claude
+== AI Agent
 
-Claude Code drives Falkon through link:bin/falkon-mcp[`falkon-mcp`], an MCP server (Node, no npm). Register it once:
+An AI agent drives Falkon through link:bin/falkon-mcp[`falkon-mcp`], an MCP server (stdio, Node, no npm): any MCP client can use it. For Claude Code, register it once:
 
 [source,sh]
 ----
@@ -108,16 +139,16 @@ claude mcp add -s user falkon -- ~/bin/falkon-mcp
 [source,mermaid]
 ----
 flowchart LR
-  C["fa:fa-terminal Claude Code"] <-- stdio --> F["falkon-mcp"]
-  F <-- "DevTools, 127.0.0.1:9222" --> T["fa:fa-window-maximize « Claude » tabs"]
-  F <-- falkon-claude.sock --> P["fa:fa-puzzle-piece claude plugin<br>gold stack, glow, Stop"]
-  F -. port closed .-> R["fa:fa-rotate falkon-claude<br>restarts Falkon"]
+  C["fa:fa-terminal MCP client"] <-- stdio --> F["falkon-mcp"]
+  F <-- "DevTools, 127.0.0.1:9222" --> T["fa:fa-window-maximize « AI Agent » tabs"]
+  F <-- falkon-aiagent.sock --> P["fa:fa-puzzle-piece aiagent plugin<br>gold stack, glow, Stop"]
+  F -. port closed .-> R["fa:fa-rotate falkon-aiagent<br>restarts Falkon"]
 ----
 
-* Claude works only in the tabs of a gold « Claude » stack, never in yours.
-* While it acts, its tab and the page's edges glow gold and its cursor shows; « Stop Claude » (or Escape) stops it.
+* The agent works only in the tabs of a gold « AI Agent » stack, never in yours.
+* While it acts, its tab and the page's edges glow gold and its cursor shows; « Stop AI Agent » (or Escape) stops it.
 * Tools: tabs, navigate, read_page (accessibility tree with refs), get_page_text, click, type, hover, drag, scroll, form_input, file_upload, screenshot, javascript, console, network, wait.
-* It needs Falkon's DevTools port, on 127.0.0.1:9222 only. When the port is closed it notifies, waits 5 s and runs link:bin/falkon-claude[`falkon-claude`]: Falkon quits as File → Quit does (the session is saved) and starts again with the port, until you next start it without.
+* It needs Falkon's DevTools port, on 127.0.0.1:9222 only. When the port is closed it notifies, waits 5 s and runs link:bin/falkon-aiagent[`falkon-aiagent`]: Falkon quits as File → Quit does (the session is saved) and starts again with the port, until you next start it without.
 
 Needs `nodejs`, `curl`, `libnotify`.
 

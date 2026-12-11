@@ -1,0 +1,2 @@
+// Tests only: adblockrule.cpp includes it but uses nothing from it.
+#pragma once

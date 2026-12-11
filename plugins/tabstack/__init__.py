@@ -374,7 +374,7 @@ class TabStack(Falkon.PluginInterface, QtCore.QObject):
         return self.register(uuid.uuid4().hex[:8], name, color, opened)
 
     def register(self, key, name='', color='', opened=True, keep=False):
-        """keep: the stack stays even with one tab (another plugin's, as Claude's)."""
+        """keep: the stack stays even with one tab (another plugin's, as the agent's)."""
         self.stacks[key] = {'name': name, 'color': color, 'open': opened, 'auto': False,
                             'front': None, 'keep': keep}
         return key

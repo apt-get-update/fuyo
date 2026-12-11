@@ -1,0 +1,19 @@
+[Desktop Entry]
+Type=Application
+Name=Fuyō
+Comment=Web browser, built on KDE Falkon's code
+Comment[fr]=Navigateur web, construit sur le code de Falkon de KDE
+Comment[ja]=KDE Falkon のコードで作られたウェブブラウザ
+Icon=fuyo
+Exec=/usr/bin/fuyo %U
+MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
+X-Nemo-Application-Type=no-invoker
+X-Nemo-Single-Instance=no
+X-Maemo-Service=dragon.fuyo
+X-Maemo-Object-Path=/
+X-Maemo-Method=dragon.fuyo.openUrl
+
+[X-Sailjail]
+OrganizationName=dragon
+ApplicationName=fuyo
+Permissions=Internet;Audio;WebView;Downloads;Sharing;Notifications;Location;Camera;Microphone;UserDirs;MediaIndexing;RemovableMedia

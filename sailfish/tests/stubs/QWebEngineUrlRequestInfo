@@ -1,0 +1,41 @@
+// Tests only: the part of QtWebEngine's QWebEngineUrlRequestInfo that Falkon's AdBlock core
+// reads, so the tests build and run without QtWebEngine (and without Chromium).
+#pragma once
+#include <QUrl>
+
+class QWebEngineUrlRequestInfo
+{
+public:
+    enum ResourceType {
+        ResourceTypeMainFrame = 0,
+        ResourceTypeSubFrame,
+        ResourceTypeStylesheet,
+        ResourceTypeScript,
+        ResourceTypeImage,
+        ResourceTypeFontResource,
+        ResourceTypeSubResource,
+        ResourceTypeObject,
+        ResourceTypeMedia,
+        ResourceTypeWorker,
+        ResourceTypeSharedWorker,
+        ResourceTypePrefetch,
+        ResourceTypeFavicon,
+        ResourceTypeXhr,
+        ResourceTypePing,
+        ResourceTypeServiceWorker,
+        ResourceTypeCspReport,
+        ResourceTypePluginResource,
+        ResourceTypeNavigationPreloadMainFrame = 19,
+        ResourceTypeNavigationPreloadSubFrame,
+        ResourceTypeWebSocket = 254,
+        ResourceTypeUnknown = 255
+    };
+
+    QUrl requestUrl() const { return m_requestUrl; }
+    QUrl firstPartyUrl() const { return m_firstPartyUrl; }
+    ResourceType resourceType() const { return m_resourceType; }
+
+    QUrl m_requestUrl;
+    QUrl m_firstPartyUrl;
+    ResourceType m_resourceType = ResourceTypeUnknown;
+};

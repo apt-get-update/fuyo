@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=dragon.fuyo
+Exec=/usr/bin/sailjail -p fuyo.desktop /usr/bin/fuyo

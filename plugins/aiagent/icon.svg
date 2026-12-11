@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <style type="text/css">
+    .ColorScheme-Text { color:#c69a3f; }
+  </style>
+  <g class="ColorScheme-Text" fill="currentColor" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M16 8V5" fill="none" stroke-width="1.5"/>
+    <rect x="14.5" y="2.5" width="3" height="3" stroke="none"/>
+    <rect x="5.75" y="8.75" width="20.5" height="14.5" rx="3" fill="none" stroke-width="1.5"/>
+    <rect x="9.5" y="12.5" width="4" height="4" rx=".5" stroke="none"/>
+    <rect x="18.5" y="12.5" width="4" height="4" rx=".5" stroke="none"/>
+    <path d="M12 20h8" fill="none" stroke-width="1.5"/>
+    <path d="M3.5 13v6M28.5 13v6" fill="none" stroke-width="2"/>
+    <path d="M13 23.5V27M19 23.5V27M9.5 27.5h13" fill="none" stroke-width="1.5"/>
+  </g>
+</svg>
