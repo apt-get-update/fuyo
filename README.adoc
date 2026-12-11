@@ -51,6 +51,14 @@ image::docs/shots/sailfish.png[Fuyō on Sailfish OS,300]
 
 image:docs/shots/sailfish-tabs.png[Tabs as the home screen's covers,300] image:docs/shots/sailfish-menu.png[The page menu,300] image:docs/shots/sailfish-settings.png[Settings,300]
 
+[cols="1,4"]
+|===
+| 🐒 Userscripts | Greasemonkey scripts: an add-script dialog, on or off in Settings
+| 🛡 AdBlock | Filter lists, with element hiding; on or off in Settings
+| ↪ Redirects | Built in: a site opens elsewhere, by rules of one line each
+| 🎨 Colour | Each site tints its window: the favicon's colour, else the page's `theme-color`, with a slow fade; off in Settings gives the ambience's
+|===
+
 Turn on developer mode (Settings → Developer tools, it sets the root password), then in the Terminal app:
 
 [source,sh]
