@@ -53,7 +53,7 @@ image:docs/shots/sailfish-tabs.png[Tabs as the home screen's covers,300] image:d
 
 [cols="1,4"]
 |===
-| 🦅 Falkon | Falkon's own code, carried whole
+| 🦅 Falkon | Falkon inside: its AdBlock, bookmarks, history and search engines
 | 🌐 Chromium | QtWebEngine 6.8, Chromium's engine; Sailfish's own browser is Gecko
 | 🐒 Userscripts | Greasemonkey scripts
 | 🛡 AdBlock | Filter lists, with element hiding
