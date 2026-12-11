@@ -1,7 +1,7 @@
 # 扶揺 Fuyō for Sailfish OS (aarch64): a Silica UI on Keel (Silica on Qt 6, from Reef's repo)
 # over QtWebEngine 6.8 (Chum testing). Built by sailfish/build.sh rpm on the build machine.
 Name:       fuyo
-Version:    0.2.0
+Version:    0.3.0
 Release:    1
 Summary:    Web browser, after KDE's Falkon
 License:    GPL-3.0-or-later
