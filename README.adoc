@@ -4,7 +4,7 @@
 
 Vivaldi is dead. The little songbird sang its four seasons, then winter came and stayed.
 
-The falcon rose on the 扶揺 whirlwind and took its feathers one by one: tab stacks, the site's colour, a Speed Dial, mail, Vim keys, YouTube out of Mountain View's hands.
+The falcon rose on the 扶揺 whirlwind and took its feathers one by one: tab stacks, the site's colour, a Speed Dial, mail, Vim keys, YouTube freed.
 Now an AI agent rides it too, in a gold stack of its own.
 
 Far below, the fox cub (Firefox) still chases its burning tail and the hamster (Chrome) still runs its wheel. They were never contenders.
@@ -38,7 +38,7 @@ Or take them one by one from store.kde.org: link:store.sh[`./store.sh`] makes on
 == ⛵ Sailfish OS
 
 When the sea stirs, says Chuang Tzu, the great bird sets out for the Southern Darkness.
-The falcon flew past the last coast that Mountain View and Cupertino rule, found a small boat (a _jolla_, in Finnish) with a sailfish leaping at its bow, and built its nest on the mast.
+The falcon flew past the last coast, found a small boat (a _jolla_, in Finnish) with a sailfish leaping at its bow, and built its nest on the mast.
 
 Falkon's own code, carried whole, in a Silica browser: link:sailfish/[`sailfish/`].
 
