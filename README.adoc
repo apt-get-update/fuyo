@@ -56,7 +56,7 @@ Turn on developer mode (Settings → Developer tools, it sets the root password)
 devel-su sh -c "$(curl -fsSL https://raw.githubusercontent.com/apt-get-update/fuyo/master/sailfish/install.sh)"
 ----
 
-It installs Qt 6 and QtWebEngine (from Chum), https://github.com/apt-get-update/shipwright-open[our fork of Keel] and Fuyō.
+It installs Qt 6 and QtWebEngine (from Chum), https://github.com/apt-get-update/shipwright-open[our fork of Keel] and Fuyō. Read the https://github.com/apt-get-update/fuyo/blob/master/sailfish/install.sh[script] first if you like.
 
 To build it yourself:
 
