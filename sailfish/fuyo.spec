@@ -14,7 +14,7 @@ Requires:   shipwright-keel-platform-pickers >= 0.1.0-22.1
 Requires:   shipwright-keel-nemo-compat
 Requires:   qt6-qtdeclarative
 Requires:   qt6-qtwebengine >= 6.8.4
-Requires:   fuyo-webengine >= 6.8.4-4
+Requires:   fuyo-webengine >= 6.8.4-5
 Requires:   qt6-qtwayland
 Requires:   qt6-sfos-maliit-platforminputcontext
 
