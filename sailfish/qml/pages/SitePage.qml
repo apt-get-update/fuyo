@@ -10,8 +10,9 @@ Page {
 
     property string url
     readonly property string server: url.replace(/^(\w+:\/\/[^\/?#]*).*$/, "$1")
-    readonly property var options: (store.settings, url !== "" ? store.siteOptions(url) : [])
-    readonly property var sites: (store.settings, url === "" ? store.sitesWithSettings() : [])
+    // (store.settings first: read again when the settings change.)
+    readonly property var options: (store.settings, url !== "" ? store.siteOptions(url) : []) // qmllint disable comma
+    readonly property var sites: (store.settings, url === "" ? store.sitesWithSettings() : []) // qmllint disable comma
     readonly property var zooms: store.zoomLevels()
     // Each option's icon, Jolla's own (as the Sailfish Browser's site permissions).
     readonly property var icons: ({

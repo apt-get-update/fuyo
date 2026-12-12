@@ -12,8 +12,9 @@ Page {
     readonly property var lists: store.settings.adblockLists
     readonly property var allowed: store.settings.adblockAllowed
 
-    // A list's state, in one line: downloading, failed, or when updated and its rules.
-    function state(url, on) {
+    // A list's state, in one line: downloading, failed, or when updated and its rules. (Not
+    // state(): that is Item's own property.)
+    function listState(url, on) {
         var l = adblock.lists[url] || {}
         if (l.fetching) return qsTr("Downloading…")
         if (l.error) return qsTr("Failed: %1").arg(l.error)
@@ -56,7 +57,7 @@ Page {
                 model: page.lists
                 TextSwitch {
                     text: modelData.title
-                    description: page.state(modelData.url, modelData.on) + "\n" + modelData.url
+                    description: page.listState(modelData.url, modelData.on) + "\n" + modelData.url
                     checked: modelData.on
                     automaticCheck: false
                     onClicked: page.setList(index, function (l) { l.on = !l.on })

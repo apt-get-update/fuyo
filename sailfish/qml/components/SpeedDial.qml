@@ -24,7 +24,7 @@ Grid {
     readonly property var items: {
         var all = store.dials // qmllint disable unqualified
         if (folder !== "") {
-            var f = all.find(function (d) { return d.dials && d.name === folder })
+            let f = all.find(function (d) { return d.dials && d.name === folder })
             return [{ back: true, name: folder }].concat(f ? f.dials.map(function (d) { return { url: d.url, name: d.name, folder: folder } }) : [])
         }
         return all.map(function (d) {
@@ -42,8 +42,8 @@ Grid {
     property bool after     // at its right edge, else its left
     // The tile at a point of the grid, by its place in the layout (the held one aside).
     function tileAt(x, y, skip) {
-        for (var i = 0; i < children.length; i++) {
-            var c = children[i]
+        for (let i = 0; i < children.length; i++) {
+            let c = children[i]
             if (c !== skip && c.tileIndex !== undefined && x >= c.x && x < c.x + c.width && y >= c.y && y < c.y + c.height)
                 return c.tileIndex
         }
@@ -104,7 +104,7 @@ Grid {
             }
         }
     }
-    function icon(url) { store.dials; var f = store.dialThumb(url); return f !== "" ? "file://" + f : "" } // qmllint disable unqualified
+    function icon(url) { store.dials; var f = store.dialThumb(url); return f !== "" ? "file://" + f : "" } // qmllint disable unqualified confusing-expression-statement
 
     Repeater {
         model: grid.items
