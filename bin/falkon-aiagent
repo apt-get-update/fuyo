@@ -5,6 +5,12 @@
 port=127.0.0.1:9222
 sock=${XDG_RUNTIME_DIR:-/tmp}/falkon-aiagent.sock
 
+# The new Falkon gets the old one's environment (theme, Wayland, DBus, proxy flags): an MCP client
+# may start falkon-mcp with a stripped one (Hermes keeps only PATH, HOME, ...).
+envf=$(mktemp) || exit 1
+trap 'rm -f "$envf"' EXIT
+old=$(pgrep -xo falkon) && cat "/proc/$old/environ" >"$envf" 2>/dev/null
+
 if [ -S "$sock" ]; then
     pid=$(python3 -c 'import socket, sys
 s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.sendall(b"quit\n")
@@ -20,7 +26,11 @@ elif pgrep -x falkon >/dev/null; then
     exit 1
 fi
 
-QTWEBENGINE_REMOTE_DEBUGGING=$port setsid -f falkon >/dev/null 2>&1
+if [ -s "$envf" ]; then
+    xargs -0 sh -c 'exec env -i "$@" QTWEBENGINE_REMOTE_DEBUGGING='"$port"' setsid -f falkon' sh <"$envf" >/dev/null 2>&1
+else
+    QTWEBENGINE_REMOTE_DEBUGGING=$port setsid -f falkon >/dev/null 2>&1
+fi
 i=0
 until curl -sf "http://$port/json/version" >/dev/null; do
     i=$((i + 1))
