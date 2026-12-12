@@ -10,8 +10,8 @@ repo chum-testing chum:/testing
 pkcon refresh
 d=$(mktemp -d)
 cd "$d"
-curl -fsSL https://github.com/apt-get-update/shipwright-open/releases/download/keel-fork-36.2/keel-fork-36.2.tar | tar x
+curl -fsSL https://github.com/apt-get-update/shipwright-open/releases/download/keel-fork-36.3/keel-fork-36.3.tar | tar x
 curl -fsSL "https://api.github.com/repos/apt-get-update/$app/releases/latest" | grep -o 'https://[^"]*aarch64\.rpm' | head -1 | xargs curl -fsSLO
-pkcon -y install-local keel-fork-36.2/*.rpm "$app"-*.rpm
+pkcon -y install-local keel-fork-36.3/*.rpm "$app"-*.rpm
 cd /
 rm -rf "$d"
