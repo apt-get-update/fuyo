@@ -69,7 +69,7 @@ echo "$tests" | while read -r name srcs; do
     # shellcheck disable=SC2086 # one word per flag and file
     $CXX $inc $qt "tst_$name.cpp" $objs $libs -o "$B/tst_$name"
     echo "== tst_$name"
-    "$B/tst_$name" || echo "$name" >> "$B/failed"
+    "$B/tst_$name" -o "$B/tst_$name.txt,txt" -o -,txt || echo "$name" >> "$B/failed"
 done
 
 if [ -s "$B/failed" ]; then
@@ -78,3 +78,8 @@ if [ -s "$B/failed" ]; then
     exit 1
 fi
 echo "all passed"
+# The whole run passed: the README's badge counts its tests.
+if [ -z "$1" ]; then
+    n=$(cat $B/tst_*.txt | sed -n 's/^Totals: \([0-9]*\) passed.*/\1/p' | awk '{ s += $1 } END { print s }')
+    ./badge.sh tests "$n pass" > ../../docs/tests.svg
+fi
