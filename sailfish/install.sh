@@ -13,12 +13,13 @@ repo sailfishos-chum-testing chum:/testing
 [ -z "$new" ] || pkcon refresh
 d=$(mktemp -d)
 cd "$d"
-# The newest Keel fork release, then the app's.
-keel=$(curl -fsSL https://api.github.com/repos/apt-get-update/shipwright-open/releases | grep -o 'https://[^"]*/keel-fork-[^"/]*\.tar' | head -1) || true
+# The newest Keel fork release, then the app's. Only the download links: the release notes hold other URLs.
+assets() { grep -o '"browser_download_url": *"[^"]*"' | cut -d'"' -f4; }
+keel=$(curl -fsSL https://api.github.com/repos/apt-get-update/shipwright-open/releases | assets | grep '/keel-fork-[^/]*\.tar$' | head -1) || true
 [ -n "$keel" ] || { echo "no Keel package found on GitHub: try again in a while" >&2; exit 1; }
 curl -fsSLO "$keel"
 tar xf "${keel##*/}"
-urls=$(curl -fsSL "https://api.github.com/repos/apt-get-update/$app/releases/latest" | grep -o 'https://[^"]*aarch64\.rpm') || true
+urls=$(curl -fsSL "https://api.github.com/repos/apt-get-update/$app/releases/latest" | assets | grep 'aarch64\.rpm$') || true
 [ -n "$urls" ] || { echo "no $app package found on GitHub: try again in a while" >&2; exit 1; }
 for u in $urls; do curl -fsSLO "$u"; done
 # Only what is new or newer: rpm refuses the same or an older version.
