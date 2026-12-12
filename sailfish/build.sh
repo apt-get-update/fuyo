@@ -5,9 +5,11 @@
 # from Chum testing's RPMs, unpacked into .root/; moc runs under qemu-aarch64-static.
 #   build.sh                 build ./fuyo
 #   build.sh PHONE           and copy it with qml/ (and .root/) to ~/fuyo-dev there (dev.sh runs it)
-#   build.sh rpm             and the package, RPMS/fuyo-*.aarch64.rpm
-#   build.sh install PHONE   and install the package there (devel-su asks for the password),
-#                            then asks to remove the copy left on the phone
+#   build.sh rpm             and the packages, RPMS/fuyo-*.aarch64.rpm and fuyo-webengine (from
+#                            webengine/build.sh's core: WORK= its work folder, as there)
+#   build.sh reef            and check the package as Reef's review does (no upload yet)
+#   build.sh install PHONE   and install them there (PHONE: its ssh name; devel-su asks
+#                            for the password)
 # Env: RYUGIN (~/Projects/git.neptune.one/dragon/ryugin), SDK (~/SailfishOS).
 set -e
 cd "$(dirname "$0")"
@@ -67,9 +69,17 @@ stale() { # $1 the object: missing, or older than a file its .d names
     return 1
 }
 obj() { echo ".obj/$(echo "$1" | tr / _ | sed 's/^_*//').o"; }
-for c in src/*.cpp src/*/*.cpp src/*/*/*.cpp .moc/*.cpp; do
-    stale "$(obj "$c")" && echo "$c $(obj "$c")"
-done | xargs -r -P "$J" -n 2 sh -c '$0 -MMD -c "$1" -o "$2"' "$CXX"
+# Compile with a bar; any error stops the build.
+todo=$(for c in src/*.cpp src/*/*.cpp src/*/*/*.cpp .moc/*.cpp; do
+    if stale "$(obj "$c")"; then echo "$c $(obj "$c")"; fi; done)
+rm -f .obj/failed
+[ -z "$todo" ] || echo "$todo" | xargs -r -P "$J" -n 2 sh -c '$0 -MMD -c "$1" -o "$2" && echo "$1" || touch .obj/failed' "$CXX" |
+    awk -v total="$(echo "$todo" | grep -c .)" '
+        { n++; w = int(30 * n / total)
+          printf "\r[%s%s] %d/%d %-40s", substr(bar, 1, w), substr(dots, 1, 30 - w), n, total, substr($0, 1, 40); fflush() }
+        BEGIN { bar = "##############################"; dots = ".............................." }
+        END { if (n) print "" }'
+[ ! -e .obj/failed ] || { rm .obj/failed; echo "build stopped: the compiler's errors are above" >&2; exit 1; }
 objs=$(for c in src/*.cpp src/*/*.cpp src/*/*/*.cpp .moc/*.cpp; do obj "$c"; done)
 relink=
 for o in $objs; do [ fuyo -nt "$o" ] || { relink=1; break; }; done
@@ -79,7 +89,7 @@ for o in $objs; do [ fuyo -nt "$o" ] || { relink=1; break; }; done
     -Wl,-rpath-link,"$L/usr/lib64" -Wl,-rpath-link,"$W/usr/lib64" \
     -lkeel-sailfishapp -lQt6WebEngineQuick -lQt6WebEngineCore -lQt6WebChannelQuick -lQt6WebChannel -lQt6Quick -lQt6Qml -lQt6Gui -lQt6Sql \
     -lQt6DBus -lQt6Network -lQt6Concurrent -lQt6Core -static-libstdc++ -static-libgcc \
-    -pie -Wl,-z,relro,-z,now,-z,noexecstack
+    -pie -Wl,-z,relro,-z,now,-z,noexecstack -Wl,-rpath,/usr/lib64/fuyo # fuyo-webengine's core
 elf=$(readelf -hld --dyn-syms -W fuyo)
 # No __*_chk check: FORTIFY is on, but Fuyō (Qt code) makes no raw memcpy/strcpy calls to wrap.
 for want in 'Type: *DYN' 'GNU_RELRO' 'BIND_NOW\|FLAGS.*NOW' '__stack_chk_fail'; do
@@ -88,32 +98,51 @@ done
 echo "$elf" | grep GNU_STACK | grep -q RWE && echo "hardening KO: executable stack" >&2
 echo "built: $PWD/fuyo"
 
-if [ "$1" = rpm ] || [ "$1" = install ]; then
+if [ "$1" = rpm ] || [ "$1" = install ] || [ "$1" = reef ]; then
     command -v rpmbuild >/dev/null || { echo "install rpm-tools" >&2; exit 1; }
-    rpmbuild -bb --target aarch64-linux --nodeps --quiet \
-        --define "_topdir $PWD/.rpmbuild" --define "_rpmdir $PWD/RPMS" --define "src $PWD" \
-        --define "_build_name_fmt %%{NAME}-%%{VERSION}-%%{RELEASE}.%%{ARCH}.rpm" \
-        --define "debug_package %{nil}" --define "__os_install_post %{nil}" \
-        --define "_binary_payload w9.gzdio" --define "_rpmformat 4" fuyo.spec
-    rm -rf .rpmbuild
-    rpm=$(ls -t RPMS/fuyo-*.aarch64.rpm | head -1)
+    rpmb() { # $1 the spec, then defines
+        s=$1; shift
+        rpmbuild -bb --target aarch64-linux --nodeps --quiet \
+            --define "_topdir $PWD/.rpmbuild" --define "_rpmdir $PWD/RPMS" --define "src $PWD" \
+            --define "_build_name_fmt %%{NAME}-%%{VERSION}-%%{RELEASE}.%%{ARCH}.rpm" \
+            --define "debug_package %{nil}" --define "__os_install_post %{nil}" \
+            --define "_binary_payload w9.gzdio" --define "_rpmformat 4" "$@" "$s"
+        rm -rf .rpmbuild
+    }
+    rpmb fuyo.spec
+    rpm=$(ls -t RPMS/fuyo-[0-9]*.aarch64.rpm | head -1)
     echo "built: $PWD/$rpm"
+    # fuyo-webengine: rebuilt only when the library or its spec changed.
+    w=$(sed -n 's/^\(Version\|Release\): *//p' webengine/fuyo-webengine.spec | paste -sd-)
+    wrpm=RPMS/fuyo-webengine-$w.aarch64.rpm
+    lib=${WORK:-$PWD/webengine/.work}/build/lib64/libQt6WebEngineCore.so.6.8.4
+    if [ ! -s "$wrpm" ] || { [ -s "$lib" ] && { [ "$lib" -nt "$wrpm" ] || [ webengine/fuyo-webengine.spec -nt "$wrpm" ]; }; }; then
+        [ -s "$lib" ] || { echo "no $lib: build it first (webengine/build.sh all), or give its work folder: WORK=/path/to/.work $0 $*" >&2; exit 1; }
+        aarch64-linux-gnu-strip --strip-unneeded -o .webengine.so "$lib"
+        rpmb webengine/fuyo-webengine.spec --define "lib $PWD/.webengine.so"
+        rm .webengine.so
+    fi
+    echo "built: $PWD/$wrpm"
+    if [ "$1" = reef ]; then
+        # Reef's checks: no scriptlets, files only in the app's paths.
+        [ -z "$(rpm -qp --scripts "$rpm")" ] || { echo "reef: scriptlets left" >&2; exit 1; }
+        bad=$(rpm -qpl "$rpm" | grep -vE '^/usr/(bin/fuyo|share/fuyo(/.*)?|share/applications/fuyo\.desktop|share/icons/hicolor/[0-9]+x[0-9]+/apps/fuyo\.png)$' || true)
+        [ -z "$bad" ] || { echo "reef: files outside the app's paths: $bad" >&2; exit 1; }
+        echo "reef: passes the local checks"; exit 0
+    fi
     [ "$1" = install ] || exit 0
     [ -n "$2" ] || { echo "usage: $0 install PHONE" >&2; exit 1; }
-    scp "$rpm" "$2:"
-    # Fuyō closed first (its files changed under it, the home screen crashed with it), waited
-    # for up to 5 s (the phone has pgrep, no pkill).
-    ssh "$2" 'p=$(pgrep -f "^/usr/bin/fuyo") && kill $p && for i in 1 2 3 4 5 6 7 8 9 10; do
-        pgrep -f "^/usr/bin/fuyo" >/dev/null || break; sleep 0.5; done' || true
-    # Chum and its testing repo (QtWebEngine 6.8) for the phone's own release, once (as Ryūgin).
-    ssh -t "$2" "devel-su sh -c '. /etc/os-release; r=\$(echo \$VERSION_ID | cut -d. -f1,2)_aarch64
-        ssu lr | grep -q chum:/testing/\$r/ || { ssu ar chum https://repo.sailfishos.org/obs/sailfishos:/chum/\$r/
-            ssu ar chum-testing https://repo.sailfishos.org/obs/sailfishos:/chum:/testing/\$r/; pkcon -y refresh; }
-        pkcon -y install-local $(basename "$rpm")'"
-    # The package copied over stays in the phone's home: asked, then gone.
-    printf 'Remove %s from %s? [Y/n] ' "$(basename "$rpm")" "$2"
-    read -r a
-    case $a in [nN]*) ;; *) ssh "$2" "rm $(basename "$rpm")" && echo removed ;; esac
+    # Skip fuyo-webengine if the phone has this version.
+    ssh "$2" rpm -q "fuyo-webengine-$w" >/dev/null 2>&1 && wrpm=
+    scp "$rpm" $wrpm "$2:"
+    # Closing it by signal crashes the home screen: the user swipes it away first.
+    ! ssh "$2" pgrep -f "'^/usr/bin/fuyo( |\$)'" >/dev/null || { echo "Fuyō is open on $2: swipe it away, then install again" >&2; exit 1; }
+    # Chum's repos, as install.sh adds them.
+    ssh -t "$2" "devel-su sh -c 'new=; repo() { ssu lr | grep -q \" - \$1 \" || { ssu ar \$1 \"https://repo.sailfishos.org/obs/sailfishos:/\$2/%(releaseMajorMinor)_%(arch)/\"; new=1; }; }
+        repo sailfishos-chum chum; repo sailfishos-chum-testing chum:/testing; [ -z \"\$new\" ] || pkcon refresh
+        pkcon -y install-local $(basename "$rpm") ${wrpm##*/}'"
+    ssh "$2" "rm $(basename "$rpm") ${wrpm##*/}"
+    echo "installed on $2: start Fuyō from the app grid"
     exit 0
 fi
 

@@ -1,0 +1,81 @@
+diff -ruN a/src/3rdparty/chromium/media/base/supported_types.cc b/src/3rdparty/chromium/media/base/supported_types.cc
+--- a/src/3rdparty/chromium/media/base/supported_types.cc	2026-12-10 19:49:11.072233510 +0100
++++ b/src/3rdparty/chromium/media/base/supported_types.cc	2026-12-10 19:49:11.074896120 +0100
+@@ -4,6 +4,11 @@
+ 
+ #include "media/base/supported_types.h"
+ 
++#include "build/build_config.h"
++#if BUILDFLAG(IS_LINUX)
++#include "media/filters/droid_video_decoder.h"  // RooTitanium
++#endif
++
+ #include "base/command_line.h"
+ #include "base/feature_list.h"
+ #include "base/logging.h"
+@@ -242,7 +247,19 @@
+     return false;
+   }
+ #endif  // BUILDFLAG(IS_CHROMEOS_ASH)
+-  return GetSupplementalProfileCache()->IsProfileSupported(type.profile);
++  if (GetSupplementalProfileCache()->IsProfileSupported(type.profile)) {
++    return true;
++  }
++#if BUILDFLAG(IS_LINUX)
++  // RooTitanium (0312): the GPU process has no video decoder on Sailfish OS,
++  // so ask droidmedia. Main (8 bit) only, in hardware only.
++  if (type.profile == HEVCPROFILE_MAIN) {
++    static const bool rt_hevc_hw =
++        DroidVideoDecoder::IsHardwareCodecSupported(VideoCodec::kHEVC);
++    return rt_hevc_hw;
++  }
++#endif  // BUILDFLAG(IS_LINUX)
++  return false;
+ #else
+   return true;
+ #endif  // BUIDFLAG(PLATFORM_HAS_OPTIONAL_HEVC_SUPPORT)
+diff -ruN a/src/3rdparty/chromium/third_party/blink/renderer/modules/media_capabilities/media_capabilities.cc b/src/3rdparty/chromium/third_party/blink/renderer/modules/media_capabilities/media_capabilities.cc
+--- a/src/3rdparty/chromium/third_party/blink/renderer/modules/media_capabilities/media_capabilities.cc	2026-12-10 19:49:11.064772751 +0100
++++ b/src/3rdparty/chromium/third_party/blink/renderer/modules/media_capabilities/media_capabilities.cc	2026-12-10 19:49:11.066161659 +0100
+@@ -12,6 +12,11 @@
+ #include "base/metrics/field_trial_params.h"
+ #include "base/metrics/histogram_macros.h"
+ #include "base/task/single_thread_task_runner.h"
++#include "base/task/thread_pool.h"
++#include "build/build_config.h"
++#if BUILDFLAG(IS_LINUX)
++#include "media/filters/droid_video_decoder.h"  // RooTitanium
++#endif
+ #include "media/base/media_switches.h"
+ #include "media/base/media_util.h"
+ #include "media/base/mime_util.h"
+@@ -1510,6 +1515,29 @@
+   DCHECK(UseGpuFactoriesForPowerEfficient(execution_context,
+                                           pending_cb->key_system_access));
+ 
++#if BUILDFLAG(IS_LINUX)
++  // RooTitanium (29 nov 2026): su SailfishOS il processo GPU non ha decoder
++  // video, quindi GpuVideoAcceleratorFactories risponde sempre «no» e ogni
++  // codec risultava powerEfficient=false — anche VP9, che droidmedia decodifica
++  // dal chip. Conseguenze misurate: YouTube a volte sceglieva AV1 in software;
++  // HEVC (codec non «builtin») veniva dichiarato non supportato del tutto.
++  // Chiediamo al device: la prova crea un codec (~50 ms), quindi su un thread
++  // di lavoro, con la risposta riportata qui sul thread principale.
++  {
++    const VideoConfiguration* rt_video = decoding_config->video();
++    base::ThreadPool::PostTaskAndReplyWithResult(
++        FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
++        base::BindOnce(&media::DroidVideoDecoder::IsHardwareConfigSupported,
++                       video_codec, static_cast<int>(rt_video->width()),
++                       static_cast<int>(rt_video->height())),
++        WTF::BindOnce(
++            [](MediaCapabilities* self, int id, media::VideoCodec codec,
++               bool hw) { self->OnGpuFactoriesSupport(id, hw, codec); },
++            WrapPersistent(this), callback_id, video_codec));
++    return;
++  }
++#endif  // BUILDFLAG(IS_LINUX)
++
+   media::GpuVideoAcceleratorFactories* gpu_factories =
+       Platform::Current()->GetGpuFactories();
+   if (!gpu_factories) {

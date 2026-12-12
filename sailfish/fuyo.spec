@@ -2,7 +2,7 @@
 # over QtWebEngine 6.8 (Chum testing). Built by sailfish/build.sh rpm on the build machine.
 Name:       fuyo
 Version:    0.3.0
-Release:    1
+Release:    6
 Summary:    Web browser, after KDE's Falkon
 License:    GPL-3.0-or-later
 URL:        https://github.com/apt-get-update/fuyo
@@ -12,6 +12,7 @@ Requires:   shipwright-keel-platform-webview
 Requires:   shipwright-keel-platform-pickers >= 0.1.0-22.1
 Requires:   qt6-qtdeclarative
 Requires:   qt6-qtwebengine >= 6.8.4
+Requires:   fuyo-webengine >= 6.8.4-4
 Requires:   qt6-qtwayland
 Requires:   qt6-sfos-maliit-platforminputcontext
 
@@ -39,13 +40,6 @@ install -Dm644 dragon.%{name}.service %{buildroot}%{_datadir}/dbus-1/services/dr
 for n in 86 108 128 172; do
     install -Dm644 icons/$n.png %{buildroot}%{_datadir}/icons/hicolor/${n}x${n}/apps/%{name}.png
 done
-
-%post
-# The links it opens (MimeType): the launcher learns them.
-/usr/bin/update-desktop-database -q || :
-
-%postun
-/usr/bin/update-desktop-database -q || :
 
 %files
 %{_bindir}/%{name}

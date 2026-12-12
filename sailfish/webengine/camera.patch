@@ -1,0 +1,358 @@
+--- a/src/3rdparty/chromium/media/capture/BUILD.gn
++++ b/src/3rdparty/chromium/media/capture/BUILD.gn
+@@ -237,6 +237,8 @@
+       "video/linux/video_capture_device_factory_linux.h",
+       "video/linux/video_capture_device_factory_v4l2.cc",
+       "video/linux/video_capture_device_factory_v4l2.h",
++      "video/linux/video_capture_device_gecko.cc",
++      "video/linux/video_capture_device_gecko.h",
+       "video/linux/video_capture_device_linux.cc",
+       "video/linux/video_capture_device_linux.h",
+     ]
+--- a/src/3rdparty/chromium/media/capture/video/linux/video_capture_device_factory_linux.cc
++++ b/src/3rdparty/chromium/media/capture/video/linux/video_capture_device_factory_linux.cc
+@@ -5,14 +5,18 @@
+ #include "media/capture/video/linux/video_capture_device_factory_linux.h"
+ 
+ #include "media/capture/video/linux/video_capture_device_factory_v4l2.h"
++#include "media/capture/video/linux/video_capture_device_gecko.h"
+ #include "media/capture/video/video_capture_metrics.h"
+ 
+ namespace media {
+ 
+ VideoCaptureDeviceFactoryLinux::VideoCaptureDeviceFactoryLinux(
+     scoped_refptr<base::SingleThreadTaskRunner> ui_task_runner)
+-    : factory_(
+-          std::make_unique<VideoCaptureDeviceFactoryV4L2>(ui_task_runner)) {}
++    : factory_(VideoCaptureDeviceFactoryGecko::Create()) {
++  // Fuyō: the phone's cameras through gecko-camera, else V4L2 as before.
++  if (!factory_)
++    factory_ = std::make_unique<VideoCaptureDeviceFactoryV4L2>(ui_task_runner);
++}
+ 
+ VideoCaptureDeviceFactoryLinux::~VideoCaptureDeviceFactoryLinux() = default;
+ 
+--- a/src/3rdparty/chromium/media/capture/video/linux/video_capture_device_gecko.cc
++++ b/src/3rdparty/chromium/media/capture/video/linux/video_capture_device_gecko.cc
+@@ -0,0 +1,220 @@
++// Fuyō: the phone's cameras on Sailfish OS through gecko-camera; see the header.
++
++#include "media/capture/video/linux/video_capture_device_gecko.h"
++
++#include <dlfcn.h>
++#include <gecko-camera/geckocamera.h>
++
++#include <atomic>
++#include <cstdlib>
++#include <vector>
++
++#include "base/logging.h"
++#include "base/synchronization/lock.h"
++#include "base/time/time.h"
++#include "media/capture/video/video_capture_device.h"
++#include "third_party/libyuv/include/libyuv/convert.h"
++#include "ui/gfx/color_space.h"
++
++namespace media {
++
++namespace {
++
++// The screen's turn (SetGeckoCameraScreenDegrees): set in the browser process, so the capture
++// service runs there (content_features.cc).
++std::atomic<int> g_screen_degrees{0};
++
++using gecko::camera::Camera;
++using gecko::camera::CameraCapability;
++using gecko::camera::CameraInfo;
++using gecko::camera::CameraManager;
++using gecko::camera::GraphicBuffer;
++using gecko::camera::YCbCrFrame;
++
++class VideoCaptureDeviceGecko : public VideoCaptureDevice,
++                                public gecko::camera::CameraListener {
++ public:
++  VideoCaptureDeviceGecko(CameraManager* manager, std::string id)
++      : manager_(manager), id_(std::move(id)) {}
++  ~VideoCaptureDeviceGecko() override { StopAndDeAllocate(); }
++
++  void AllocateAndStart(const VideoCaptureParams& params,
++                        std::unique_ptr<Client> client) override {
++    CameraInfo info;
++    std::vector<CameraCapability> caps;
++    std::shared_ptr<Camera> camera;
++    if (!manager_->queryCapabilities(id_, caps) || caps.empty() ||
++        !manager_->openCamera(id_, camera) || !camera->getInfo(info)) {
++      client->OnError(VideoCaptureError::kV4L2FailedToOpenV4L2DeviceDriverFile,
++                      FROM_HERE, "gecko-camera: cannot open camera " + id_);
++      return;
++    }
++    // The mode nearest the asked size, then the asked rate.
++    const gfx::Size want = params.requested_format.frame_size;
++    const CameraCapability* best = &caps[0];
++    auto cost = [&](const CameraCapability& c) {
++      return std::abs(int(c.width) - want.width()) +
++             std::abs(int(c.height) - want.height());
++    };
++    for (const auto& c : caps) {
++      if (cost(c) < cost(*best) ||
++          (cost(c) == cost(*best) &&
++           std::abs(int(c.fps) - int(params.requested_format.frame_rate)) <
++               std::abs(int(best->fps) -
++                        int(params.requested_format.frame_rate)))) {
++        best = &c;
++      }
++    }
++    {
++      base::AutoLock lock(lock_);
++      client_ = std::move(client);
++      // The sensor's angle: frames turned upright for the phone held upright.
++      mount_ = info.mountAngle % 360;
++      front_ = info.facing == gecko::camera::GECKO_CAMERA_FACING_FRONT;
++      rotation_ = -1;
++      fps_ = best->fps;
++      first_us_ = 0;
++    }
++    camera_ = std::move(camera);
++    camera_->setListener(this);
++    if (!camera_->startCapture(*best)) {
++      base::AutoLock lock(lock_);
++      client_->OnError(VideoCaptureError::kV4L2VidiocStreamonFailed, FROM_HERE,
++                       "gecko-camera: cannot start capture");
++      client_.reset();
++      camera_.reset();
++      return;
++    }
++    base::AutoLock lock(lock_);
++    client_->OnStarted();
++  }
++
++  void StopAndDeAllocate() override {
++    {
++      base::AutoLock lock(lock_);
++      client_.reset();  // frames still under way are dropped
++    }
++    if (camera_) {
++      camera_->stopCapture();
++      camera_->setListener(nullptr);
++      camera_.reset();
++    }
++  }
++
++  // gecko-camera's thread, one frame at a time.
++  void onCameraFrame(std::shared_ptr<GraphicBuffer> buffer) override {
++    base::AutoLock lock(lock_);
++    if (!client_)
++      return;
++    std::shared_ptr<const YCbCrFrame> f = buffer->mapYCbCr();
++    if (!f)
++      return;
++    const int w = f->width, h = f->height, cw = (w + 1) / 2, ch = (h + 1) / 2;
++    i420_.resize(size_t(w) * h + 2 * size_t(cw) * ch);
++    uint8_t* y = i420_.data();
++    uint8_t* u = y + size_t(w) * h;
++    uint8_t* v = u + size_t(cw) * ch;
++    // The front camera's frames come mirrored: flipped back here (a negative height), so the
++    // page gets the true picture, as on Android; a page mirrors its own preview.
++    libyuv::Android420ToI420(f->y, f->yStride, f->cb, f->cStride, f->cr,
++                             f->cStride, f->chromaStep, y, w, u, cw, v, cw, w,
++                             front_ ? -h : h);
++    if (!first_us_)
++      first_us_ = f->timestampUs;
++    // The frames turned back by the screen's turn. Front frames are true ones here (flipped
++    // back above), so both cameras turn alike.
++    const int screen = g_screen_degrees;
++    const int rotation = (mount_ + 360 - screen) % 360;
++    if (rotation != rotation_) {
++      VLOG(1) << "gecko-camera: screen " << screen << ", frames turned " << rotation;
++      rotation_ = rotation;
++    }
++    client_->OnIncomingCapturedData(
++        i420_.data(), int(i420_.size()),
++        VideoCaptureFormat(gfx::Size(w, h), fps_, PIXEL_FORMAT_I420),
++        gfx::ColorSpace::CreateREC601(), rotation_, false,
++        base::TimeTicks::Now(), base::Microseconds(f->timestampUs - first_us_));
++  }
++
++  void onCameraError(std::string description) override {
++    base::AutoLock lock(lock_);
++    if (client_)
++      client_->OnError(VideoCaptureError::kV4L2PollFailed, FROM_HERE,
++                       "gecko-camera: " + description);
++  }
++
++ private:
++  CameraManager* const manager_;
++  const std::string id_;
++  std::shared_ptr<Camera> camera_;
++  base::Lock lock_;
++  std::unique_ptr<Client> client_;
++  std::vector<uint8_t> i420_;
++  int mount_ = 0;
++  bool front_ = false;
++  int rotation_ = -1;
++  float fps_ = 30;
++  uint64_t first_us_ = 0;
++};
++
++}  // namespace
++
++// static
++std::unique_ptr<VideoCaptureDeviceFactory>
++VideoCaptureDeviceFactoryGecko::Create() {
++  void* lib = dlopen("libgeckocamera.so.0", RTLD_NOW | RTLD_GLOBAL);  // its plugins use its symbols
++  if (!lib)
++    return nullptr;
++  using Entry = CameraManager* (*)();
++  auto entry = reinterpret_cast<Entry>(dlsym(lib, "gecko_camera_manager"));
++  CameraManager* manager = entry ? entry() : nullptr;
++  if (!manager || !manager->init() || manager->getNumberOfCameras() <= 0) {
++    VLOG(1) << "gecko-camera: no camera, V4L2 then";
++    return nullptr;
++  }
++  return std::make_unique<VideoCaptureDeviceFactoryGecko>(manager);
++}
++
++VideoCaptureDeviceFactoryGecko::VideoCaptureDeviceFactoryGecko(
++    CameraManager* manager)
++    : manager_(manager) {}
++
++void SetGeckoCameraScreenDegrees(int degrees) {
++  g_screen_degrees = degrees;
++}
++
++VideoCaptureDeviceFactoryGecko::~VideoCaptureDeviceFactoryGecko() = default;
++
++VideoCaptureErrorOrDevice VideoCaptureDeviceFactoryGecko::CreateDevice(
++    const VideoCaptureDeviceDescriptor& device_descriptor) {
++  return VideoCaptureErrorOrDevice(std::make_unique<VideoCaptureDeviceGecko>(
++      manager_, device_descriptor.device_id));
++}
++
++void VideoCaptureDeviceFactoryGecko::GetDevicesInfo(
++    GetDevicesInfoCallback callback) {
++  std::vector<VideoCaptureDeviceInfo> devices;
++  for (int i = 0; i < manager_->getNumberOfCameras(); i++) {
++    CameraInfo info;
++    std::vector<CameraCapability> caps;
++    if (!manager_->getCameraInfo(i, info) ||
++        !manager_->queryCapabilities(info.id, caps)) {
++      continue;
++    }
++    const bool front = info.facing == gecko::camera::GECKO_CAMERA_FACING_FRONT;
++    VideoCaptureDeviceInfo device(VideoCaptureDeviceDescriptor(
++        front ? "Front camera" : "Back camera", info.id, info.name,
++        VideoCaptureApi::LINUX_V4L2_SINGLE_PLANE, VideoCaptureControlSupport(),
++        VideoCaptureTransportType::OTHER_TRANSPORT,
++        front ? VideoFacingMode::MEDIA_VIDEO_FACING_USER
++              : VideoFacingMode::MEDIA_VIDEO_FACING_ENVIRONMENT));
++    for (const auto& c : caps) {
++      device.supported_formats.emplace_back(gfx::Size(c.width, c.height),
++                                            c.fps, PIXEL_FORMAT_I420);
++    }
++    devices.push_back(std::move(device));
++  }
++  std::move(callback).Run(std::move(devices));
++}
++
++}  // namespace media
+--- a/src/3rdparty/chromium/media/capture/video/linux/video_capture_device_gecko.h
++++ b/src/3rdparty/chromium/media/capture/video/linux/video_capture_device_gecko.h
+@@ -0,0 +1,39 @@
++// Fuyō: the phone's cameras on Sailfish OS, through gecko-camera (Jolla's library for its own
++// browser: Android's camera via droidmedia), loaded at run time. Without it, V4L2 as before.
++
++#ifndef MEDIA_CAPTURE_VIDEO_LINUX_VIDEO_CAPTURE_DEVICE_GECKO_H_
++#define MEDIA_CAPTURE_VIDEO_LINUX_VIDEO_CAPTURE_DEVICE_GECKO_H_
++
++#include <memory>
++
++#include "media/capture/video/video_capture_device_factory.h"
++
++namespace gecko::camera {
++class CameraManager;
++}
++
++namespace media {
++
++class VideoCaptureDeviceFactoryGecko : public VideoCaptureDeviceFactory {
++ public:
++  // Null when gecko-camera is missing or finds no camera.
++  static std::unique_ptr<VideoCaptureDeviceFactory> Create();
++
++  explicit VideoCaptureDeviceFactoryGecko(gecko::camera::CameraManager* manager);
++  ~VideoCaptureDeviceFactoryGecko() override;
++
++  VideoCaptureErrorOrDevice CreateDevice(
++      const VideoCaptureDeviceDescriptor& device_descriptor) override;
++  void GetDevicesInfo(GetDevicesInfoCallback callback) override;
++
++ private:
++  gecko::camera::CameraManager* manager_;
++};
++
++// The screen's turn, in degrees as Silica's Orientation (0 portrait, 90 landscape, 180 and
++// 270 inverted), told by QtWebEngine's screen (desktop_screen_qt.cpp) on each Qt turn.
++void SetGeckoCameraScreenDegrees(int degrees);
++
++}  // namespace media
++
++#endif  // MEDIA_CAPTURE_VIDEO_LINUX_VIDEO_CAPTURE_DEVICE_GECKO_H_
+--- a/src/3rdparty/chromium/content/public/common/content_features.cc
++++ b/src/3rdparty/chromium/content/public/common/content_features.cc
+@@ -963,9 +963,10 @@
+ 
+ // Run video capture service in the Browser process as opposed to a dedicated
+ // utility process
++// Fuyō: on, so the phone's camera follows the screen's turn (video_capture_device_gecko.cc).
+ BASE_FEATURE(kRunVideoCaptureServiceInBrowserProcess,
+              "RunVideoCaptureServiceInBrowserProcess",
+-             base::FEATURE_DISABLED_BY_DEFAULT);
++             base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+ // Browser-side feature flag for Secure Payment Confirmation (SPC) that also
+ // controls the render side feature state. SPC is not currently available on
+--- a/src/core/desktop_screen_qt.h
++++ b/src/core/desktop_screen_qt.h
+@@ -25,7 +25,7 @@
+ private:
+     void initializeScreens();
+     bool updateAllScreens();
+-    QMetaObject::Connection m_connections[3];
++    QMetaObject::Connection m_connections[4];
+ };
+ 
+ } // namespace QtWebEngineCore
+--- a/src/core/desktop_screen_qt.cpp
++++ b/src/core/desktop_screen_qt.cpp
+@@ -10,6 +10,8 @@
+ #include <QGuiApplication>
+ #include <QScreen>
+ 
++#include "media/capture/video/linux/video_capture_device_gecko.h"
++
+ #if BUILDFLAG(IS_LINUX) && BUILDFLAG(IS_OZONE_X11)
+ #define USE_XSCREENSAVER
+ #include "ui/base/x/x11_screensaver.h"
+@@ -108,6 +110,22 @@
+     for (int i = 0; i < screens.length(); ++i)
+         ProcessDisplayChanged(toDisplayDisplay(i, screens.at(i)), i == 0 /* is_primary */);
+ 
++    // Fuyō: a phone's screen turns (Sailfish OS: Lipstick turns the output); the displays and
++    // the camera follow (video_capture_device_gecko.cc), in Silica's degrees, as Keel
++    // (shellclient.cpp). On the primary screen of now: the first may be a stand-in.
++    QObject::disconnect(m_connections[3]);
++    if (!screens.isEmpty()) {
++        const QScreen *screen = screens.first();
++        Qt::ScreenOrientation o = screen->orientation();
++        if (o == Qt::PrimaryOrientation)
++            o = screen->primaryOrientation();
++        media::SetGeckoCameraScreenDegrees(o == Qt::LandscapeOrientation ? 90
++                                           : o == Qt::InvertedPortraitOrientation ? 180
++                                           : o == Qt::InvertedLandscapeOrientation ? 270 : 0);
++        m_connections[3] = QObject::connect(screen, &QScreen::orientationChanged, [this] {
++            updateAllScreens();
++        });
++    }
+     return screens.length() > 0;
+ }
+ 
