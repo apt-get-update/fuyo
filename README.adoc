@@ -47,7 +47,7 @@ image:docs/shots/sailfish-tabs.png[Tabs as the home screen's covers,300] image:d
 |===
 | 🦅 Falkon | Falkon inside: its AdBlock, bookmarks, history and search engines
 | 🌐 Chromium | QtWebEngine 6.8, Chromium's engine; Sailfish's own browser is Gecko
-| 📹 Camera, video | The phone's cameras in web pages, video decoded by the phone's hardware (H.264)
+| 📹 Camera, video | The phone's cameras in web pages, video decoded by the phone's hardware (H.264, H.265, VP9)
 | 🐒 Userscripts | Greasemonkey scripts support
 | 🛡 AdBlock | Filter lists, with element hiding
 | ↪ Redirects | Built-in redirect website support, add your own rules
