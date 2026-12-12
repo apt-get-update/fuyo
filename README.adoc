@@ -1,5 +1,7 @@
 = 扶揺 Fuyō
 
+image:docs/tests.svg[Tests] image:docs/lint.svg[Lint]
+
 == 🦅 2026, the year of the Falkon
 
 Vivaldi is dead. The little songbird sang its four seasons, then winter came and stayed.

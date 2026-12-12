@@ -4,9 +4,10 @@
 # Needs a Qt 6 prefix with QtWebEngine (aqt install-qt linux desktop 6.8.3 linux_gcc_64
 #   -m qtwebengine qtwebchannel qtpositioning -O ~/Qt), else the system's
 #   (/usr/include/qt6); tests/stubs-keel/ stands in for Keel.
-# Fails on any warning; Qt 6.8's deprecations are counted, not failed.
-#   check.sh           warnings, then the analyzer
-#   check.sh warnings  warnings only (fast)
+# Fails on any warning; Qt 6.8's deprecations are counted, not failed. Then qml/ through
+# qmllint (QT_BIN: its folder; default $QT/bin, else /usr/lib/qt6/bin), no warning either.
+#   check.sh           warnings, then the analyzer, then qmllint
+#   check.sh warnings  warnings and qmllint only (fast)
 set -e
 cd "$(dirname "$0")/.."
 [ -n "$QT" ] || QT=$(ls -d "$HOME"/Qt/6.*/gcc_64 2>/dev/null | sort -V | tail -n1)
@@ -42,4 +43,31 @@ if [ "$1" != warnings ]; then
     echo "analyzer: $found, $B/analyzer.log"
     grep 'warning:\|error:' $B/analyzer.log || true
 fi
-[ "$others" -eq 0 ] && [ "$found" -eq 0 ]
+
+# qml/ through qmllint, with no warning. Off: what it cannot know here, Sailfish's modules
+# (Silica is not on this machine) and the store/adblock context properties (unqualified);
+# a line that means it says so with a // qmllint disable <category> (as Ryūgin's run.sh).
+if [ -z "$QT_BIN" ]; then
+    QT_BIN=/usr/lib/qt6/bin
+    [ -n "$QT" ] && QT_BIN=$QT/bin
+fi
+qml=1
+if [ -x "$QT_BIN/qmllint" ]; then
+    # shellcheck disable=SC2046 # one word per file
+    "$QT_BIN/qmllint" -I qml -W 0 --import disable --unqualified disable --unresolved-type disable \
+        --missing-property disable --unresolved-alias disable --incompatible-type disable \
+        $(find qml -name '*.qml' | sort) > $B/qmllint.log 2>&1 && qml=0
+    echo "qmllint: $(grep -c '^Warning' $B/qmllint.log), $B/qmllint.log"
+    [ "$qml" -eq 0 ] || cat $B/qmllint.log
+else
+    echo "qmllint: not run, no $QT_BIN/qmllint (set QT_BIN)"
+fi
+# The README's badge: clean, or the findings counted (red).
+n=$((others + found + $(grep -c '^Warning' $B/qmllint.log 2>/dev/null || true)))
+if [ "$n" -eq 0 ] && [ "$qml" -eq 0 ]; then
+    tests/badge.sh lint clean > ../docs/lint.svg
+else
+    if [ "$n" -gt 0 ]; then v="$n issues"; else v=failed; fi
+    tests/badge.sh lint "$v" fail > ../docs/lint.svg
+    exit 1
+fi

@@ -56,7 +56,7 @@ ApplicationWindow {
     function _refuseBanners() {
         var scripts = WebEngine.defaultProfile.userScripts
         if (_banners && !_consent) {
-            var s = WebEngine.script()
+            let s = WebEngine.script()
             s.name = "autoconsent"
             s.sourceUrl = Qt.resolvedUrl("../data/autoconsent.js")
             s.injectionPoint = WebEngineScript.DocumentCreation
@@ -139,8 +139,8 @@ ApplicationWindow {
         var sources = store.autofillScripts() // qmllint disable unqualified
         var names = ["_falkon_webchannel", "_falkon_autofill", "_fuyo_scroll"]
         var points = [WebEngineScript.DocumentCreation, WebEngineScript.DocumentReady, WebEngineScript.DocumentReady]
-        for (var i = 0; i < sources.length; ++i) {
-            var script = WebEngine.script()
+        for (let i = 0; i < sources.length; ++i) {
+            let script = WebEngine.script()
             script.name = names[i]
             script.sourceCode = sources[i]
             script.injectionPoint = points[i]
@@ -188,7 +188,7 @@ ApplicationWindow {
             stop()
             if (!app._restored) return
             var urls = [], current = 0
-            for (var i = 0; i < app.tabs.count; ++i) {
+            for (let i = 0; i < app.tabs.count; ++i) {
                 if (i === app.current) current = urls.length
                 if (app.tabs.get(i).url !== "") urls.push(app.tabs.get(i).url)
             }

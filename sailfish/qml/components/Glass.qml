@@ -31,9 +31,9 @@ SilicaItem {
         textureSize: Qt.size(Math.ceil(width / 4), Math.ceil(height / 4))
         sourceRect: {
             // Again when the bar or the sheet moves, or the page turns.
-            glass.parent.y
-            glass.width
-            glass.height
+            glass.parent.y // qmllint disable confusing-expression-statement
+            glass.width // qmllint disable confusing-expression-statement
+            glass.height // qmllint disable confusing-expression-statement
             if (!glass.source) return Qt.rect(0, 0, 0, 0)
             var a = under.mapToItem(glass.source, 0, 0)
             return Qt.rect(a.x, a.y, under.width, under.height)

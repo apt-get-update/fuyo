@@ -167,8 +167,8 @@ Page {
                         // After a move the cell jumps to its new place: the card stays under the finger.
                         card.x = m.x - p0.x
                         card.y = m.y - p0.y
-                        var c = cell.mapToItem(grid.contentItem, m.x, m.y)
-                        var to = grid.indexAt(c.x, c.y)
+                        let c = cell.mapToItem(grid.contentItem, m.x, m.y)
+                        let to = grid.indexAt(c.x, c.y)
                         if (to >= 0 && to !== index) page.move(index, to)
                         return
                     }

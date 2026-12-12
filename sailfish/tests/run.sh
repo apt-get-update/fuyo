@@ -1,6 +1,7 @@
 #!/bin/sh
 # run.sh: Fuyō's C++ tests, built for this machine (not the phone) with its own Qt 6, then run.
-# Only the code without a screen: AdBlock, bookmarks' HTML import/export, file name helpers.
+# Only the code without a screen: AdBlock, bookmarks' HTML import/export, file name helpers,
+# the schemes opened from outside.
 # QtWebEngine is not needed: tests/stubs/ stands in for the bit the AdBlock core reads.
 #   run.sh             build and run every test, with AddressSanitizer and UBSan
 #   run.sh adblock     only tst_adblock
@@ -45,6 +46,7 @@ else
 adblock $adblock
 bookmarkshtml $bookmarks
 qztools tools/qztools.cpp
+links links.cpp
 fuzz $adblock $bookmarks
 "
 fi
@@ -67,12 +69,22 @@ echo "$tests" | while read -r name srcs; do
     # shellcheck disable=SC2086 # one word per flag and file
     $CXX $inc $qt "tst_$name.cpp" $objs $libs -o "$B/tst_$name"
     echo "== tst_$name"
-    "$B/tst_$name" || echo "$name" >> "$B/failed"
+    "$B/tst_$name" -o "$B/tst_$name.txt,txt" -o -,txt || echo "$name" >> "$B/failed"
 done
 
 if [ -s "$B/failed" ]; then
     echo "FAILED: $(tr '\n' ' ' < "$B/failed")" >&2
+    if [ -z "$1" ]; then # the README's badge turns red: failed functions, else failed programs
+        n=$(cat $B/tst_*.txt | sed -n 's/^Totals: [0-9]* passed, \([0-9]*\) failed.*/\1/p' | awk '{ s += $1 } END { print s + 0 }')
+        [ "$n" -gt 0 ] || n=$(wc -l < "$B/failed")
+        ./badge.sh tests "$n failed" fail > ../../docs/tests.svg
+    fi
     rm "$B/failed"
     exit 1
 fi
 echo "all passed"
+# The whole run passed: the README's badge counts its tests.
+if [ -z "$1" ]; then
+    n=$(cat $B/tst_*.txt | sed -n 's/^Totals: \([0-9]*\) passed.*/\1/p' | awk '{ s += $1 } END { print s }')
+    ./badge.sh tests "$n pass" > ../../docs/tests.svg
+fi
