@@ -174,7 +174,7 @@
    std::move(closure).Run();
  }
  
-@@ -754,11 +806,118 @@
+@@ -754,11 +806,131 @@
    // sul thread del vendor e GetWeakPtr() non si puo' chiamare.
    self->task_runner_->PostTask(
        FROM_HERE, base::BindOnce(&DroidVideoDecoder::DeliverFrameOnSequence,
@@ -225,6 +225,20 @@
 +        }
 +        return;
 +      }
++      // The crop and strides come from the vendor codec, which reads the page's video: a frame
++      // whose rectangle is not inside its planes is dropped (libyuv would read out of them).
++      const int ys = static_cast<int>(y.ystride), cs = static_cast<int>(y.cstride);
++      const int64_t w = visible.width(), h = visible.height();
++      const int64_t cw = y.chroma_step == 2 ? (cx & ~1) + (w + 1) / 2 * 2 : cx / 2 + (w + 1) / 2;
++      if (cx < 0 || cy < 0 || cx + w > ys || cy + h > info.height || cw > cs) {
++        static std::atomic<bool> fuori{false};
++        if (!fuori.exchange(true)) {
++          LOG(ERROR) << "droidmedia: crop outside the buffer, frame dropped: " << cx << "," << cy
++                     << " " << visible.ToString() << " in " << info.width << "x" << info.height
++                     << " ystride " << ys << " cstride " << cs;
++        }
++        return;
++      }
 +      static std::atomic<bool> gia_detto{false};
 +      if (!gia_detto.exchange(true)) {
 +        LOG(INFO) << "droidmedia: first frame, format " << info.format << " "
@@ -238,8 +252,7 @@
 +      if (!frame) {
 +        return;
 +      }
-+      const int ys = static_cast<int>(y.ystride), cs = static_cast<int>(y.cstride);
-+      const uint8_t* src_y = static_cast<const uint8_t*>(y.y) + cy * ys + cx;
++      const uint8_t* src_y = static_cast<const uint8_t*>(y.y) + static_cast<size_t>(cy) * ys + cx;
 +      const uint8_t* cb = static_cast<const uint8_t*>(y.cb);
 +      const uint8_t* cr = static_cast<const uint8_t*>(y.cr);
 +      int rc = -1;
