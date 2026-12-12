@@ -34,6 +34,24 @@ diff -ruN a/src/3rdparty/chromium/media/base/supported_types.cc b/src/3rdparty/c
  #else
    return true;
  #endif  // BUIDFLAG(PLATFORM_HAS_OPTIONAL_HEVC_SUPPORT)
+@@ -286,6 +303,17 @@
+ }
+ 
+ bool IsAV1Supported(const VideoType& type) {
++#if BUILDFLAG(IS_LINUX)
++  // Fuyō: on a phone with droidmedia, AV1 only in hardware. Software AV1 (dav1d)
++  // burns the CPU, and sites that ask (YouTube) then send VP9, which the chip decodes.
++  if (DroidVideoDecoder::PlatformSupported()) {
++    static const bool hw_av1 =
++        DroidVideoDecoder::IsHardwareCodecSupported(VideoCodec::kAV1);
++    if (!hw_av1) {
++      return false;
++    }
++  }
++#endif  // BUILDFLAG(IS_LINUX)
+   // If the AV1 decoder is enabled, or if we're on Q or later, yes.
+ #if BUILDFLAG(ENABLE_AV1_DECODER)
+   return IsColorSpaceSupported(type.color_space);
 diff -ruN a/src/3rdparty/chromium/third_party/blink/renderer/modules/media_capabilities/media_capabilities.cc b/src/3rdparty/chromium/third_party/blink/renderer/modules/media_capabilities/media_capabilities.cc
 --- a/src/3rdparty/chromium/third_party/blink/renderer/modules/media_capabilities/media_capabilities.cc	2026-12-10 19:49:11.064772751 +0100
 +++ b/src/3rdparty/chromium/third_party/blink/renderer/modules/media_capabilities/media_capabilities.cc	2026-12-10 19:49:11.066161659 +0100
