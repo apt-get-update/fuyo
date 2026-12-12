@@ -3,7 +3,7 @@
 %global __provides_exclude_from ^%{_libdir}/fuyo/.*$
 Name:       fuyo-webengine
 Version:    6.8.4
-Release:    4
+Release:    5
 Summary:    QtWebEngine core with camera and hardware video, for Fuyō
 License:    LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
 URL:        https://github.com/apt-get-update/fuyo

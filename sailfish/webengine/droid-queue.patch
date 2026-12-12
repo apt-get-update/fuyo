@@ -1,6 +1,29 @@
---- a/src/3rdparty/chromium/media/filters/droid_video_decoder.cc	2026-12-12 02:14:54.853425569 +0100
-+++ b/src/3rdparty/chromium/media/filters/droid_video_decoder.cc	2026-12-12 02:14:54.855049048 +0100
-@@ -226,6 +226,13 @@
+--- a/src/3rdparty/chromium/media/filters/droid_video_decoder.cc	2026-12-12 15:50:54.499427691 +0100
++++ b/src/3rdparty/chromium/media/filters/droid_video_decoder.cc	2026-12-12 15:50:54.500845028 +0100
+@@ -6,6 +6,7 @@
+ #include <dlfcn.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include <unistd.h>
+ 
+ #include <algorithm>
+ #include <atomic>
+@@ -174,6 +175,14 @@
+   return {scelto, decisa};
+ }
+ 
++// The path the decoded frames take. droidmedia's buffer queue asks for GPU use only, so a
++// Qualcomm decoder fills it with UBWC frames, which the CPU cannot read: there, the data path
++// (plain NV12). Elsewhere (MediaTek) the queue, as the data path gives nothing there.
++bool DataPath() {
++  static const bool qualcomm = access("/dev/kgsl-3d0", F_OK) == 0;
++  return qualcomm;
++}
++
+ }  // namespace
+ 
+ // static
+@@ -226,6 +235,13 @@
          "droid_media_colour_format_constants_init",
          "droid_media_pixel_format_constants_init",
          "droid_media_codec_get_supported_color_formats",
@@ -14,7 +37,7 @@
      };
      for (const char* sym : kNeeded) {
        if (!android_dlsym(handle, sym)) {
-@@ -233,6 +240,9 @@
+@@ -233,6 +249,9 @@
          return false;
        }
      }
@@ -24,7 +47,7 @@
      return true;
    }();
    return supported;
-@@ -267,8 +277,7 @@
+@@ -267,8 +286,7 @@
    meta.width = 1920;
    meta.height = 1080;
    meta.fps = 30;
@@ -34,7 +57,7 @@
    return droid_media_codec_is_supported(&meta, /*encoder=*/false);
  }
  
-@@ -294,8 +303,7 @@
+@@ -294,8 +312,7 @@
    meta.parent.width = kLatoFascia[fascia][0];
    meta.parent.height = kLatoFascia[fascia][1];
    meta.parent.fps = 30;
@@ -44,23 +67,25 @@
    DroidMediaCodec* prova = droid_media_codec_create_decoder(&meta);
    const bool si = prova != nullptr;
    if (prova) {
-@@ -364,8 +372,7 @@
-   meta.parent.width = config.coded_size().width();
+@@ -365,7 +382,8 @@
    meta.parent.height = config.coded_size().height();
    meta.parent.fps = 30;  // indicativo: il vendor lo usa solo per dimensionare
--  meta.parent.flags = static_cast<DroidMediaCodecFlags>(
+   meta.parent.flags = static_cast<DroidMediaCodecFlags>(
 -      DROID_MEDIA_CODEC_HW_ONLY | DROID_MEDIA_CODEC_NO_MEDIA_BUFFER);
-+  meta.parent.flags = static_cast<DroidMediaCodecFlags>(DROID_MEDIA_CODEC_HW_ONLY);
++      DataPath() ? DROID_MEDIA_CODEC_HW_ONLY | DROID_MEDIA_CODEC_NO_MEDIA_BUFFER
++                 : DROID_MEDIA_CODEC_HW_ONLY);
  
    // extra_data = SPS/PPS per H.264, codec-private per VP9.
    if (!config.extra_data().empty()) {
-@@ -427,11 +434,28 @@
+@@ -427,11 +445,30 @@
    };
    droid_media_codec_set_data_callbacks(codec_, &data_cb, ponte_.get());
  
-+  // The frames come out of the codec's buffer queue (CPU-readable YV12/NV12 graphic buffers).
-+  // The queue's callback data must not be null: droidmedia drops every frame without it.
-+  if (DroidMediaBufferQueue* queue = droid_media_codec_get_buffer_queue(codec_)) {
++  // Elsewhere the frames come out of the codec's buffer queue (CPU-readable YV12/NV12 graphic
++  // buffers). The queue's callback data must not be null: droidmedia drops every frame without it.
++  if (DataPath()) {
++    LOG(INFO) << "droidmedia: data path";
++  } else if (DroidMediaBufferQueue* queue = droid_media_codec_get_buffer_queue(codec_)) {
 +    static DroidMediaBufferQueueCallbacks queue_cb = {
 +        [](void*, DroidMediaBuffer*) { return true; },
 +        [](void* user, DroidMediaBuffer* buffer) {
@@ -83,7 +108,7 @@
  
    return true;
  }
-@@ -442,9 +466,6 @@
+@@ -442,9 +479,6 @@
                                     InitCB init_cb,
                                     const OutputCB& output_cb,
                                     const WaitingCB& waiting_cb) {
@@ -93,7 +118,7 @@
    auto fail = [&init_cb](DecoderStatus status) {
      // Rifiuto pulito: DecoderSelector passera' al decoder successivo, cioe' al
      // software. E' il nostro unico modo di degradare, e va usato sempre.
-@@ -473,6 +494,10 @@
+@@ -473,6 +507,10 @@
              << (codec_ ? " (RICONFIGURA: c'era gia' un codec)" : " (primo avvio)");
  
    Teardown();  // reinizializzazione a caldo: MediaCodec non si riconfigura.
@@ -104,7 +129,7 @@
  
    if (!AvviaCodec(config)) {
      fail(DecoderStatus::Codes::kFailedToCreateDecoder);
-@@ -502,8 +527,14 @@
+@@ -502,8 +540,14 @@
      // chiude il codec: in quest'ordine nessun fotogramma in volo puo' trovare
      // un decoder a meta' distruzione. L'ordine inverso sarebbe la corsa che
      // faceva fallire il fullscreen.
@@ -120,7 +145,7 @@
    }
    const base::TimeTicks t1 = base::TimeTicks::Now();
    if (codec_) {
-@@ -511,6 +542,7 @@
+@@ -511,6 +555,7 @@
      droid_media_codec_destroy(codec_);
      codec_ = nullptr;
    }
@@ -128,7 +153,7 @@
    if (c_era) {
      // Quanto costa chiudere: la transizione di fullscreen su YouTube ha una
      // tolleranza di poche centinaia di ms, e questo e' l'unico nostro lavoro
-@@ -575,6 +607,12 @@
+@@ -575,6 +620,12 @@
    bcb.data = trattenuto;
    bcb.ref = [](void*) {};  // il ref ce l'abbiamo gia': lo teniamo fino alla unref
    bcb.unref = [](void* d) { delete static_cast<scoped_refptr<DecoderBuffer>*>(d); };
@@ -141,7 +166,7 @@
    droid_media_codec_queue(codec_, &data, &bcb);
    std::move(decode_cb).Run(DecoderStatus::Codes::kOk);
  }
-@@ -594,6 +632,7 @@
+@@ -594,6 +645,7 @@
    } else if (codec_) {
      droid_media_codec_flush(codec_);
    }
@@ -149,7 +174,7 @@
    std::move(closure).Run();
  }
  
-@@ -754,11 +793,112 @@
+@@ -754,11 +806,118 @@
    // sul thread del vendor e GetWeakPtr() non si puo' chiamare.
    self->task_runner_->PostTask(
        FROM_HERE, base::BindOnce(&DroidVideoDecoder::DeliverFrameOnSequence,
@@ -192,6 +217,12 @@
 +        cx = cy = 0;
 +      }
 +      if (visible.IsEmpty() || !y.y || !y.cb || !y.cr) {
++        // Once: a format the CPU cannot read (it was Qualcomm's UBWC before DataPath()).
++        static std::atomic<bool> detto{false};
++        if (!detto.exchange(true)) {
++          LOG(ERROR) << "droidmedia: unreadable frame, format " << info.format << " "
++                     << info.width << "x" << info.height;
++        }
 +        return;
 +      }
 +      static std::atomic<bool> gia_detto{false};
@@ -264,8 +295,8 @@
    // Decodificato dal chip: lo dice allo storico delle prestazioni (29 nov).
    frame->metadata().power_efficient = true;
    if (output_cb_) {
---- a/src/3rdparty/chromium/media/filters/droid_video_decoder.h	2026-12-12 02:14:54.853500030 +0100
-+++ b/src/3rdparty/chromium/media/filters/droid_video_decoder.h	2026-12-12 02:14:54.855119889 +0100
+--- a/src/3rdparty/chromium/media/filters/droid_video_decoder.h	2026-12-12 15:50:54.499581152 +0100
++++ b/src/3rdparty/chromium/media/filters/droid_video_decoder.h	2026-12-12 15:50:54.500932179 +0100
 @@ -22,6 +22,7 @@
  #include "media/base/media_export.h"
  #include "media/base/video_decoder.h"
