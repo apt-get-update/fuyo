@@ -1,0 +1,176 @@
+= Fuyō: The Council's Verdict
+:revdate: 06/12/2026
+:title-page:
+:title-page-background-image: image:img/cover.jpg[fit=fill]
+:pdf-theme: gold
+:pdf-themesdir: {docdir}
+:pdf-fontsdir: {docdir}/fonts
+:imagesdir: {docdir}
+:toc!:
+:sectnums!:
+:experimental:
+
+[.lead]
+Kami-sama called a council on the Sailfish browser: its speed, its stability, its place in the great sea, the knowledge of Falkon, and the face of the newborn. Eight seats read the code. The monk checked every claim against the code and gives the verdict.
+
+== The oracle
+
+[.oracle]
+䷫ 44 · 姤 Gòu · Coming to Meet
+
+[quote, The Book of Changes, image of hexagram 44]
+Under heaven, wind: the image of Coming to Meet.
+
+The wind goes everywhere and meets everything. *Be careful what you let in.* First make the base solid. Add no new weight yet: no system Transfers list, no file picker, no encrypted passwords, no tab history streams. These come when the ground holds.
+
+== The verdict
+
+* *The seats agree.* No seat disagrees with another. Eight changes were found by two seats each: lazy restore, the session out of the settings, the AdBlock swap outside its lock, one copy of the app over D-Bus, a reload after a renderer crash, reopen closed tabs, web notifications, and a full clear on exit.
+* *Three bugs come first.* The address page may never show its matches. The bookmark star uses freed memory after a folder is deleted. Two search engines with one name can empty the list and crash.
+* *The copy of Falkon is clean.* The code taken from Falkon matches its master branch, apart from our marked edits. No upstream fix is missing. Fuyō's own Falkon fix (AdBlock `domain=`) is a real Falkon bug.
+* *Two cuts go against your word,* so they wait for you: the site colour switch, and the home page.
+* *Claims dropped:* some line numbers were wrong. The claims themselves hold. Keel has no file picker, so file upload waits.
+
+<<<
+
+== The council
+
+[cols="1,2,4",grid=rows,frame=none,options="header"]
+|===
+| Seat | Member | Charge
+
+| Speed | `qt-kdab` | CPU, memory, start time, frames, battery
+| Stability | `qt-kdab` | crashes, threads, object lifetimes, data safety
+| The great sea | `sailfish` | Silica, Sailjail, cover, D-Bus, the Jolla way
+| Ryūgin's builder | `sailfish` | the glass, the tint, the cover, the build
+| Falkon | `kde` | what to take from Falkon, and how faithfully
+| Left minister | `sadaijin` | what to merge, cut, or make a default
+| Right minister | `udaijin` | what the hand feels: feedback, fewer taps
+| Judge | `monk` | the verdict, the harmony, the newborn's face
+|===
+
+== Built at once
+
+The monk marks these rows *build*. Work started on 06/12/2026, in this order.
+
+[.rows,cols="1,9,2,2",grid=rows,frame=none,options="header"]
+|===
+| # | Change · why | Effort | Risk
+
+| 1 | *Address page sees its own field.* +
+The field sits in the list header, out of the page's reach: no matches show. +
+[.where]#qml/pages/UrlPage.qml:13-25, 44# | S | [.lo]#low#
+| 2 | *Bookmarks by id, not by row; reset the last folder on delete.* +
+The star writes into freed memory; two quick deletes hit the wrong bookmark. +
+[.where]#src/bookmarks/bookmarks.cpp:142, 149 · src/store.cpp:517-609# | S–M | [.lo]#low#
+| 3 | *Unique search engine names; guard an empty list.* +
+Two rows with one name can empty the list, then the app crashes. +
+[.where]#src/store.cpp:375, 405, 420-431# | S | [.lo]#low#
+| 4 | *The session gets its own save, also on quit.* +
+Each title change rewrites the settings file and reruns every tab's site query; the last changes are lost on quit. +
+[.where]#qml/fuyo.qml:86-102 · src/store.cpp:170-191# | S | [.lo]#low#
+| 5 | *Lazy restore,* as Falkon's "load tabs on activation." +
+Every restored tab loads at start. +
+[.where]#qml/components/WebTab.qml:55 · qml/fuyo.qml:54-59# | S | [.lo]#low#
+| 6 | *AdBlock: swap the rules under the lock, free them after; read the lists once; join the thread on exit.* +
+A list reload freezes the screen; a quit during a parse can crash. +
+[.where]#src/adblock/blocker.cpp:66-164# | S | [.lo]#low#
+| 7 | *AdBlock domain rules in a hash, by host suffix* (measure first). +
+About 100 000 rules are checked one by one for each request, on the screen's thread. +
+[.where]#src/adblock/adblockmatcher.cpp:29-53, 158-206# | M | [.md]#low–med#
+| 8 | *The glass rests when the bar is off the screen.* +
+The blur runs again on every web frame while the bar is hidden. +
+[.where]#qml/pages/BrowserPage.qml:91 · qml/components/Glass.qml:28# | S | [.lo]#low#
+| 9 | *One copy only: links from other apps over D-Bus.* +
+A second copy runs a second Chromium on the same data. +
+[.where]#src/main.cpp · src/keyboard.cpp:18 · fuyo.desktop:9# | M | [.md]#med#
+| 10 | *Clean shutdown of Chromium.* +
+The newest cookies (a fresh login) are lost; clear on exit never runs. +
+[.where]#src/main.cpp:40-90# | M | [.md]#med#
+| 11 | *A tab reloads after its renderer dies.* +
+One out-of-memory kill blanks up to three tabs. +
+[.where]#qml/components/WebTab.qml:149-151# | S | [.lo]#low#
+| 12 | *Reopen closed tabs* (the last ten), as Falkon's ClosedTabsManager. +
+A stray tap on a close button loses a tab for good. +
+[.where]#qml/fuyo.qml:38-44 · qml/pages/TabsPage.qml# | S | [.lo]#low#
+| 13 | *Clear on exit removes all site data and tab pictures.* +
+Local storage and IndexedDB stay today. +
+[.where]#src/main.cpp:53-57# | S | [.lo]#low#
+| 14 | *Falkon's web defaults:* no script windows, pop-up rules, public WebRTC only, the cookie filter by origin, the AdBlock resource handler, the user agent from the engine. +
+Ad pop-ups open tabs; "Allow" lets trackers in; rewrite rules break pages. +
+[.where]#src/store.cpp:34-39, 139, 218-233 · src/main.cpp# | S | [.lo]#low#
+| 15 | *Certificate errors, the Falkon way:* ask, then remember the site. +
+A bad certificate is a dead end today. +
+[.where]#qml/components/WebTab.qml · src/store.cpp# | M | [.lo]#low#
+| 16 | *Address field: a short pause after typing, a word-by-word search, bookmark keywords.* +
+Each key runs a full scan; "kde falkon" finds nothing. +
+[.where]#qml/pages/UrlPage.qml:52-55 · src/store.cpp:433, 627-648# | S–M | [.lo]#low#
+| 17 | *SQLite in WAL mode.* +
+Screen reads wait on history writes; each write syncs to flash. +
+[.where]#src/store.cpp:113# | S | [.lo]#low#
+| 18 | *Tab pictures: open the page first, picture after; the cover picture when the app leaves the front.* +
+The tabs page stutters; the cover shows an old page. +
+[.where]#qml/pages/BrowserPage.qml:30-34 · qml/components/WebTab.qml# | S | [.lo]#low#
+| 19 | *Web notifications* as Sailfish notifications. +
+A site can get the permission, but nothing shows. +
+[.where]#qml/fuyo.qml · src/store.cpp:780# | S | [.lo]#low#
+| 20 | *The site colour reaches every list and menu; grey sites get no tint.* +
+28 colours ignore the trademark; a white theme colour gives grey. +
+[.where]#qml/components/Sheet.qml · SpeedDial.qml · WebTab.qml# | S | [.lo]#low#
+| 21 | *The colour fades along the hue,* as Ryūgin's. +
+An RGB fade passes through grey. +
+[.where]#qml/fuyo.qml:23# | M | [.lo]#low#
+| 22 | *The bar shows a press; the cover title is readable; the error colour from the theme.* +
+No feedback under the finger; the cover title is lost on light ambiences. +
+[.where]#qml/pages/BrowserPage.qml:85-172 · qml/cover/CoverPage.qml# | S | [.lo]#low#
+| 23 | *Small signs:* notices on the star and Speed Dial, "Downloading …" at start, the bar shown while a page loads, a search in History, more on a long press of an image. +
+Silent actions; no sign after a tap on a link. +
+[.where]#qml/pages/BrowserPage.qml · HistoryPage.qml · SettingsPage.qml# | S | [.lo]#low#
+| 24 | *One of each:* one question sheet, one engine lookup; old migrations and a debug log go. +
+Copied code; work done at every start and every load. +
+[.where]#qml/pages/BrowserPage.qml:226-276 · src/store.cpp:287-325# | S | [.lo]#low#
+| 25 | *A frame-time logger* (Ryūgin's), spec fixes, the Chum repository on install. +
+Measure before optimising. +
+[.where]#src/main.cpp · fuyo.spec · build.sh# | S | [.lo]#none#
+| 26 | *Tests on the phone:* Chromium's sandbox inside Sailjail, the ambience's light or dark scheme, Qt's own dialogs. +
+A security layer is off today. +
+[.where]#src/main.cpp:27-31# | S | [.md]#med#
+|===
+
+<<<
+
+== Yours to choose
+
+These rows wait for your word. The monk's advice is in the last column.
+
+[.rows,cols="1,8,4",grid=rows,frame=none,options="header"]
+|===
+| # | Question | The monk
+
+| 27 | Settings from 23 to 14: cut Do Not Track, the downloads folder and its question; one password switch; one zoom scale; one clear button. | Yes, but keep the home page.
+| 28 | Remove the site colour switch? | Keep the switch.
+| 29 | A grey site falls back to the ambience, or to Falkon's violet? | The ambience: calm.
+| 30 | The menu row "New tab" becomes "Find in page"? | Yes.
+| 31 | The cover's "close tab" becomes "open address"? | Keep "close tab"; row 12 gives the undo.
+| 32 | Hidden tabs: discarded at once, or after five minutes? | After five minutes.
+| 33 | The icon: Hiroshige's eagle (this cover) in place of the modern falcon drawing; a true white silhouette means a tracing. | Your call.
+| 34 | The icon's leaf: Falkon violet becomes Edo-murasaki `#745399`? | Your call.
+| 37 | Send the AdBlock `domain=` fix to Falkon upstream? | Your call.
+|===
+
+== Later, and set aside
+
+[.rows,cols="1,8,4",grid=rows,frame=none,options="header"]
+|===
+| # | Row | Verdict
+
+| 35 | Tab back and forward history in the session; encrypted passwords; the system Transfers list; audio as a player; a page in Settings › Apps; translations. | Later: new weight.
+| 36 | File upload. | Set aside: Keel has no file picker.
+| 38 | Apply the zoom again on each load. | Set aside: only if the phone shows the fault.
+|===
+
+[.coda]
+The motion stays as it is: the bar 180 ms, the sheet 200 ms, the tint 800 ms. A quiet echo for the About page: 芙蓉 _fuyō_ is also _Hibiscus mutabilis_, the flower that changes colour through the day, as the site colour does.
+
+[.colophon]
+Cover: Utagawa Hiroshige, _Fukagawa Susaki and Jūmantsubo_, One Hundred Famous Views of Edo no. 107, 1857. Public domain, via Wikimedia Commons.

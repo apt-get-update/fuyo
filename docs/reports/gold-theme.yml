@@ -1,0 +1,185 @@
+# Sumi and gold: a dark report for 扶揺 Fuyō (asciidoctor-pdf 2.x).
+font:
+  catalog:
+    merge: false
+    Serif:
+      normal: /usr/share/fonts/noto/NotoSerif-Light.ttf
+      italic: /usr/share/fonts/noto/NotoSerif-LightItalic.ttf
+      bold: /usr/share/fonts/noto/NotoSerif-Regular.ttf
+      bold_italic: /usr/share/fonts/noto/NotoSerif-Italic.ttf
+    Display:
+      normal: /usr/share/fonts/noto/NotoSerifDisplay-Light.ttf
+      italic: /usr/share/fonts/noto/NotoSerifDisplay-LightItalic.ttf
+      bold: /usr/share/fonts/noto/NotoSerifDisplay-Regular.ttf
+      bold_italic: /usr/share/fonts/noto/NotoSerifDisplay-Italic.ttf
+    Mono:
+      normal: /usr/share/fonts/TTF/RobotoMono-Regular.ttf
+      italic: /usr/share/fonts/TTF/RobotoMono-Regular.ttf
+      bold: /usr/share/fonts/TTF/RobotoMono-Regular.ttf
+      bold_italic: /usr/share/fonts/TTF/RobotoMono-Regular.ttf
+    CJK:
+      normal: cjk-regular.ttf
+      italic: cjk-regular.ttf
+      bold: cjk-bold.ttf
+      bold_italic: cjk-bold.ttf
+    Symbols:
+      normal: /usr/share/fonts/noto/NotoSansSymbols2-Regular.ttf
+      italic: /usr/share/fonts/noto/NotoSansSymbols2-Regular.ttf
+      bold: /usr/share/fonts/noto/NotoSansSymbols2-Regular.ttf
+      bold_italic: /usr/share/fonts/noto/NotoSansSymbols2-Regular.ttf
+  fallbacks: [CJK, Symbols]
+page:
+  size: A4
+  layout: portrait
+  margin: [2.4cm, 2.2cm, 2.2cm, 2.6cm]
+  background-color: '#12100E'
+  background-image: image:img/paper.jpg[fit=fill]
+base:
+  font-family: Serif
+  font-color: '#E6DCCB'
+  font-size: 10.2
+  line-height: 1.5
+  text-align: left
+role:
+  lead:
+    font-size: 12.5
+    font-color: '#EFE6D6'
+    font-style: italic
+  where:
+    font-family: Mono
+    font-size: 7
+    font-color: '#8A7344'
+  oracle:
+    font-family: Display
+    font-size: 17
+    font-color: '#C8A45A'
+  coda:
+    font-style: italic
+    font-color: '#B9AE9A'
+  lo:
+    font-color: '#8F8574'
+    font-style: italic
+  md:
+    font-color: '#C8553D'
+    font-style: italic
+  colophon:
+    font-size: 7.5
+    font-color: '#7D7365'
+link:
+  font-color: '#C8A45A'
+heading:
+  font-family: Display
+  font-color: '#C8A45A'
+  font-style: normal
+  line-height: 1.2
+  margin-top: 16
+  margin-bottom: 8
+  h2-font-size: 21
+  h3-font-size: 14
+title-page:
+  text-align: left
+  font-color: '#E6DCCB'
+  background-color: '#12100E'
+  title:
+    top: 69%
+    font-family: Display
+    font-size: 34
+    font-color: '#C8A45A'
+    line-height: 1.1
+  subtitle:
+    font-family: Display
+    font-style: italic
+    font-size: 17
+    font-color: '#E6DCCB'
+    margin-top: 6
+  revision:
+    font-size: 9
+    font-color: '#8A7344'
+    margin-top: 22
+    delimiter: ' · '
+prose:
+  margin-bottom: 9
+strong:
+  font-color: '#F2E9D8'
+emphasis:
+  font-style: italic
+codespan:
+  font-family: Mono
+  font-size: 8.5
+  font-color: '#C8A45A'
+quote:
+  font-family: Display
+  font-style: italic
+  font-size: 13
+  font-color: '#E6DCCB'
+  border-left-width: 0.6
+  border-left-color: '#C8A45A'
+  padding: [2, 0, 2, 14]
+  cite:
+    font-size: 8
+    font-style: normal
+    font-color: '#8A7344'
+list:
+  indent: 14
+  item-spacing: 5
+  marker-font-color: '#C8A45A'
+ulist:
+  marker:
+    disc:
+      content: "•"
+      font-color: '#C8A45A'
+table:
+  font-size: 8.8
+  line-height: 1.35
+  background-color: transparent
+  border-color: '#5A4A2C'
+  border-width: 0
+  grid-color: '#3A3022'
+  grid-width: [0.4, 0]
+  cell-padding: [6, 6, 6, 4]
+  head:
+    font-family: Display
+    font-size: 9
+    font-color: '#C8A45A'
+    font-style: italic
+    background-color: transparent
+    border-bottom-width: 0.8
+    border-bottom-color: '#C8A45A'
+  body:
+    stripe-background-color: transparent
+header:
+  height: 1.5cm
+  font-family: Display
+  font-size: 7.5
+  font-color: '#8A7344'
+  border-color: '#5A4A2C'
+  border-width: 0.4
+  vertical-align: bottom
+  padding: [0, 0, 5, 0]
+  recto:
+    left:
+      content: '扶揺 Fuyō'
+    right:
+      content: '{section-title}'
+  verso:
+    left:
+      content: '{section-title}'
+    right:
+      content: '扶揺 Fuyō'
+footer:
+  height: 1.4cm
+  font-family: Display
+  font-size: 8
+  font-color: '#C8A45A'
+  border-width: 0
+  vertical-align: top
+  recto:
+    right:
+      content: '{page-number}'
+    left:
+      content: '_Council of {revdate}_'
+  verso:
+    left:
+      content: '{page-number}'
+    right:
+      content: '_Council of {revdate}_'

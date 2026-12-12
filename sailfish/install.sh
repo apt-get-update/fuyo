@@ -3,15 +3,30 @@
 #   devel-su sh -c "$(curl -fsSL https://raw.githubusercontent.com/apt-get-update/fuyo/master/sailfish/install.sh)"
 set -e
 app=fuyo
-r=$(. /etc/os-release; echo "$VERSION_ID" | cut -d. -f1,2)_aarch64
-repo() { ssu lr | grep -q " - $1 " || ssu ar "$1" "https://repo.sailfishos.org/obs/sailfishos:/$2/$r/"; }
-repo chum chum
-repo chum-testing chum:/testing
-pkcon refresh
+[ "$(id -u)" = 0 ] || { echo "run it with devel-su (the line above)" >&2; exit 1; }
+[ "$(uname -m)" = aarch64 ] || { echo "$app is built for aarch64 phones only" >&2; exit 1; }
+# Chum's repos, as Chum names them; ssu fills in the release.
+new=
+repo() { ssu lr | grep -q " - $1 " || { ssu ar "$1" "https://repo.sailfishos.org/obs/sailfishos:/$2/%(releaseMajorMinor)_%(arch)/"; new=1; }; }
+repo sailfishos-chum chum
+repo sailfishos-chum-testing chum:/testing
+[ -z "$new" ] || pkcon refresh
 d=$(mktemp -d)
 cd "$d"
-curl -fsSL https://github.com/apt-get-update/shipwright-open/releases/download/keel-fork-36.3/keel-fork-36.3.tar | tar x
-curl -fsSL "https://api.github.com/repos/apt-get-update/$app/releases/latest" | grep -o 'https://[^"]*aarch64\.rpm' | head -1 | xargs curl -fsSLO
-pkcon -y install-local keel-fork-36.3/*.rpm "$app"-*.rpm
+# The newest Keel fork release, then the app's.
+keel=$(curl -fsSL https://api.github.com/repos/apt-get-update/shipwright-open/releases | grep -o 'https://[^"]*/keel-fork-[^"/]*\.tar' | head -1) || true
+[ -n "$keel" ] || { echo "no Keel package found on GitHub: try again in a while" >&2; exit 1; }
+curl -fsSLO "$keel"
+tar xf "${keel##*/}"
+urls=$(curl -fsSL "https://api.github.com/repos/apt-get-update/$app/releases/latest" | grep -o 'https://[^"]*aarch64\.rpm') || true
+[ -n "$urls" ] || { echo "no $app package found on GitHub: try again in a while" >&2; exit 1; }
+for u in $urls; do curl -fsSLO "$u"; done
+# Only what is new or newer: rpm refuses the same or an older version.
+rpms=
+for f in keel-fork-*/*.rpm ./*.rpm; do rpm -U --test --nodeps "$f" >/dev/null 2>&1 && rpms="$rpms $f"; done
+[ -n "$rpms" ] || { cd /; rm -rf "$d"; echo "$app is up to date"; exit 0; }
+# shellcheck disable=SC2086 # one word per file
+pkcon -y install-local $rpms
 cd /
 rm -rf "$d"
+echo "$app installed: start it from the app grid"

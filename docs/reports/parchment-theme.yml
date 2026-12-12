@@ -1,0 +1,98 @@
+# A spy's note: ink on a parchment stained with blood (asciidoctor-pdf 2.x).
+font:
+  catalog:
+    merge: false
+    Serif:
+      normal: /usr/share/fonts/noto/NotoSerif-Regular.ttf
+      italic: /usr/share/fonts/noto/NotoSerif-Italic.ttf
+      bold: /usr/share/fonts/noto/NotoSerif-Bold.ttf
+      bold_italic: /usr/share/fonts/noto/NotoSerif-BoldItalic.ttf
+    Display:
+      normal: /usr/share/fonts/noto/NotoSerifDisplay-Light.ttf
+      italic: /usr/share/fonts/noto/NotoSerifDisplay-LightItalic.ttf
+      bold: /usr/share/fonts/noto/NotoSerifDisplay-Regular.ttf
+      bold_italic: /usr/share/fonts/noto/NotoSerifDisplay-Italic.ttf
+    Mono:
+      normal: /usr/share/fonts/TTF/RobotoMono-Regular.ttf
+      italic: /usr/share/fonts/TTF/RobotoMono-Regular.ttf
+      bold: /usr/share/fonts/TTF/RobotoMono-Regular.ttf
+      bold_italic: /usr/share/fonts/TTF/RobotoMono-Regular.ttf
+    CJK:
+      normal: cjk-regular.ttf
+      italic: cjk-regular.ttf
+      bold: cjk-bold.ttf
+      bold_italic: cjk-bold.ttf
+    Symbols:
+      normal: /usr/share/fonts/noto/NotoSansSymbols2-Regular.ttf
+      italic: /usr/share/fonts/noto/NotoSansSymbols2-Regular.ttf
+      bold: /usr/share/fonts/noto/NotoSansSymbols2-Regular.ttf
+      bold_italic: /usr/share/fonts/noto/NotoSansSymbols2-Regular.ttf
+  fallbacks: [CJK, Symbols]
+page:
+  size: A5
+  layout: portrait
+  margin: [1.5cm, 1.6cm, 1.4cm, 2.0cm]
+  background-color: '#D8C08E'
+  background-image: image:img/parchment.jpg[fit=fill]
+base:
+  font-family: Serif
+  font-color: '#1A1008'
+  font-size: 8.6
+  line-height: 1.3
+role:
+  where:
+    font-family: Mono
+    font-size: 6.6
+    font-color: '#4A361E'
+  seal:
+    font-family: Display
+    font-style: italic
+    font-size: 8.5
+    font-color: '#6A0A0A'
+  verdict:
+    font-family: Serif
+    font-size: 9.2
+    font-color: '#1E1209'
+heading:
+  font-family: Display
+  font-color: '#4A0808'
+  font-style: normal
+  line-height: 1.15
+  margin-top: 4
+  margin-bottom: 3
+  h1-font-size: 22
+  h2-font-size: 13
+  h3-font-size: 10.5
+strong:
+  font-color: '#1E120A'
+codespan:
+  font-family: Mono
+  font-size: 7.6
+  font-color: '#5A0C0C'
+prose:
+  margin-bottom: 4
+list:
+  indent: 13
+  item-spacing: 1.5
+olist:
+  marker:
+    font-family: Display
+    font-color: '#7A1010'
+ulist:
+  marker:
+    disc:
+      content: "•"
+      font-color: '#7A1010'
+footer:
+  height: 1.1cm
+  font-family: Display
+  font-style: italic
+  font-size: 7
+  font-color: '#6E5434'
+  border-width: 0
+  recto:
+    center:
+      content: '— the monk, from the spy’s report · sealed for Kami-sama · {revdate}'
+  verso:
+    center:
+      content: '— the monk, from the spy’s report · sealed for Kami-sama · {revdate}'

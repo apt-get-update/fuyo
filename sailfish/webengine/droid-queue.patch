@@ -1,0 +1,303 @@
+--- a/src/3rdparty/chromium/media/filters/droid_video_decoder.cc	2026-12-12 02:14:54.853425569 +0100
++++ b/src/3rdparty/chromium/media/filters/droid_video_decoder.cc	2026-12-12 02:14:54.855049048 +0100
+@@ -226,6 +226,13 @@
+         "droid_media_colour_format_constants_init",
+         "droid_media_pixel_format_constants_init",
+         "droid_media_codec_get_supported_color_formats",
++        // The buffer queue path (the only one this chip's decoder answers on)
++        "droid_media_codec_get_buffer_queue",
++        "droid_media_buffer_queue_set_callbacks", "droid_media_buffer_lock_ycbcr",
++        "droid_media_buffer_unlock", "droid_media_buffer_release",
++        "droid_media_buffer_destroy", "droid_media_buffer_get_info",
++        "droid_media_buffer_get_crop_rect", "droid_media_buffer_get_timestamp",
++        "_droid_media_init",
+     };
+     for (const char* sym : kNeeded) {
+       if (!android_dlsym(handle, sym)) {
+@@ -233,6 +240,9 @@
+         return false;
+       }
+     }
++    // Starts the binder thread pool of droidmedia's Android side. Without it the codec
++    // service's answers never arrive: the decoder takes ten frames, then stalls.
++    droid_media_init();
+     return true;
+   }();
+   return supported;
+@@ -267,8 +277,7 @@
+   meta.width = 1920;
+   meta.height = 1080;
+   meta.fps = 30;
+-  meta.flags = static_cast<DroidMediaCodecFlags>(
+-      DROID_MEDIA_CODEC_HW_ONLY | DROID_MEDIA_CODEC_NO_MEDIA_BUFFER);
++  meta.flags = static_cast<DroidMediaCodecFlags>(DROID_MEDIA_CODEC_HW_ONLY);
+   return droid_media_codec_is_supported(&meta, /*encoder=*/false);
+ }
+ 
+@@ -294,8 +303,7 @@
+   meta.parent.width = kLatoFascia[fascia][0];
+   meta.parent.height = kLatoFascia[fascia][1];
+   meta.parent.fps = 30;
+-  meta.parent.flags = static_cast<DroidMediaCodecFlags>(
+-      DROID_MEDIA_CODEC_HW_ONLY | DROID_MEDIA_CODEC_NO_MEDIA_BUFFER);
++  meta.parent.flags = static_cast<DroidMediaCodecFlags>(DROID_MEDIA_CODEC_HW_ONLY);
+   DroidMediaCodec* prova = droid_media_codec_create_decoder(&meta);
+   const bool si = prova != nullptr;
+   if (prova) {
+@@ -364,8 +372,7 @@
+   meta.parent.width = config.coded_size().width();
+   meta.parent.height = config.coded_size().height();
+   meta.parent.fps = 30;  // indicativo: il vendor lo usa solo per dimensionare
+-  meta.parent.flags = static_cast<DroidMediaCodecFlags>(
+-      DROID_MEDIA_CODEC_HW_ONLY | DROID_MEDIA_CODEC_NO_MEDIA_BUFFER);
++  meta.parent.flags = static_cast<DroidMediaCodecFlags>(DROID_MEDIA_CODEC_HW_ONLY);
+ 
+   // extra_data = SPS/PPS per H.264, codec-private per VP9.
+   if (!config.extra_data().empty()) {
+@@ -427,11 +434,28 @@
+   };
+   droid_media_codec_set_data_callbacks(codec_, &data_cb, ponte_.get());
+ 
++  // The frames come out of the codec's buffer queue (CPU-readable YV12/NV12 graphic buffers).
++  // The queue's callback data must not be null: droidmedia drops every frame without it.
++  if (DroidMediaBufferQueue* queue = droid_media_codec_get_buffer_queue(codec_)) {
++    static DroidMediaBufferQueueCallbacks queue_cb = {
++        [](void*, DroidMediaBuffer*) { return true; },
++        [](void* user, DroidMediaBuffer* buffer) {
++          return DroidVideoDecoder::OnFrameAvailable(user, buffer);
++        },
++        [](void*) {},
++    };
++    droid_media_buffer_queue_set_callbacks(queue, &queue_cb, ponte_.get());
++    LOG(INFO) << "droidmedia: queue callbacks set";
++  } else {
++    LOG(ERROR) << "droidmedia: no buffer queue";
++  }
++
+   if (!droid_media_codec_start(codec_)) {
+     LOG(ERROR) << "droidmedia: start fallito";
+     Teardown();
+     return false;
+   }
++  LOG(INFO) << "droidmedia: started";
+ 
+   return true;
+ }
+@@ -442,9 +466,6 @@
+                                    InitCB init_cb,
+                                    const OutputCB& output_cb,
+                                    const WaitingCB& waiting_cb) {
+-  task_runner_ = base::SequencedTaskRunner::GetCurrentDefault();
+-  weak_self_ = weak_factory_.GetWeakPtr();
+-
+   auto fail = [&init_cb](DecoderStatus status) {
+     // Rifiuto pulito: DecoderSelector passera' al decoder successivo, cioe' al
+     // software. E' il nostro unico modo di degradare, e va usato sempre.
+@@ -473,6 +494,10 @@
+             << (codec_ ? " (RICONFIGURA: c'era gia' un codec)" : " (primo avvio)");
+ 
+   Teardown();  // reinizializzazione a caldo: MediaCodec non si riconfigura.
++  // After Teardown: no vendor thread is calling us any more, so nothing reads these while they change.
++  task_runner_ = base::SequencedTaskRunner::GetCurrentDefault();
++  weak_self_ = weak_factory_.GetWeakPtr();
++  gen_.fetch_add(1, std::memory_order_relaxed);
+ 
+   if (!AvviaCodec(config)) {
+     fail(DecoderStatus::Codes::kFailedToCreateDecoder);
+@@ -502,8 +527,14 @@
+     // chiude il codec: in quest'ordine nessun fotogramma in volo puo' trovare
+     // un decoder a meta' distruzione. L'ordine inverso sarebbe la corsa che
+     // faceva fallire il fullscreen.
++    // droidmedia holds the raw Ponte pointer until the codec is stopped: take the queue
++    // callbacks away first (this waits for a callback in flight), and free the Ponte last.
++    if (codec_) {
++      if (DroidMediaBufferQueue* queue = droid_media_codec_get_buffer_queue(codec_)) {
++        droid_media_buffer_queue_set_callbacks(queue, nullptr, nullptr);
++      }
++    }
+     ponte_->Scollega();
+-    ponte_.reset();
+   }
+   const base::TimeTicks t1 = base::TimeTicks::Now();
+   if (codec_) {
+@@ -511,6 +542,7 @@
+     droid_media_codec_destroy(codec_);
+     codec_ = nullptr;
+   }
++  ponte_.reset();
+   if (c_era) {
+     // Quanto costa chiudere: la transizione di fullscreen su YouTube ha una
+     // tolleranza di poche centinaia di ms, e questo e' l'unico nostro lavoro
+@@ -575,6 +607,12 @@
+   bcb.data = trattenuto;
+   bcb.ref = [](void*) {};  // il ref ce l'abbiamo gia': lo teniamo fino alla unref
+   bcb.unref = [](void* d) { delete static_cast<scoped_refptr<DecoderBuffer>*>(d); };
++  {
++    static int n_in = 0;
++    if (n_in++ < 5)
++      LOG(INFO) << "droidmedia: queue in #" << n_in << " " << data.data.size
++                << " bytes key=" << data.sync << " ts=" << data.ts;
++  }
+   droid_media_codec_queue(codec_, &data, &bcb);
+   std::move(decode_cb).Run(DecoderStatus::Codes::kOk);
+ }
+@@ -594,6 +632,7 @@
+   } else if (codec_) {
+     droid_media_codec_flush(codec_);
+   }
++  gen_.fetch_add(1, std::memory_order_relaxed);  // frames posted before this are old
+   std::move(closure).Run();
+ }
+ 
+@@ -754,11 +793,112 @@
+   // sul thread del vendor e GetWeakPtr() non si puo' chiamare.
+   self->task_runner_->PostTask(
+       FROM_HERE, base::BindOnce(&DroidVideoDecoder::DeliverFrameOnSequence,
+-                                self->weak_self_, std::move(frame)));
++                                self->weak_self_, std::move(frame),
++                                self->gen_.load(std::memory_order_relaxed)));
+   });
+ }
+ 
+-void DroidVideoDecoder::DeliverFrameOnSequence(scoped_refptr<VideoFrame> frame) {
++// static — on droidmedia's thread. The decoded frame is a graphic buffer: lock it for the CPU,
++// copy it into an I420 VideoFrame with libyuv, give the buffer back.
++bool DroidVideoDecoder::OnFrameAvailable(void* data, void* buffer_raw) {
++  {
++    static int n_out = 0;
++    if (n_out++ < 5) LOG(INFO) << "droidmedia: frame_available #" << n_out;
++  }
++  auto* ponte = static_cast<Ponte*>(data);
++  auto* buffer = static_cast<DroidMediaBuffer*>(buffer_raw);
++  if (!ponte || !buffer) {
++    return false;
++  }
++  DroidMediaBufferYCbCr y;
++  memset(&y, 0, sizeof(y));
++  // Frames in a row whose buffer could not be locked for reading (one decoder plays at a time).
++  static std::atomic<int> lock_failures{0};
++  const bool locked =
++      droid_media_buffer_lock_ycbcr(buffer, DROID_MEDIA_BUFFER_LOCK_READ, &y);
++  if (locked) {
++    DroidMediaBufferInfo info;
++    memset(&info, 0, sizeof(info));
++    droid_media_buffer_get_info(buffer, &info);
++    const DroidMediaRect crop = droid_media_buffer_get_crop_rect(buffer);
++    const int64_t ts_ns = droid_media_buffer_get_timestamp(buffer);
++    ponte->Con([&](DroidVideoDecoder* self) {
++      gfx::Size visible(crop.right - crop.left, crop.bottom - crop.top);
++      int cx = crop.left, cy = crop.top;
++      if (visible.IsEmpty()) {
++        visible = gfx::Size(info.width, info.height);
++        cx = cy = 0;
++      }
++      if (visible.IsEmpty() || !y.y || !y.cb || !y.cr) {
++        return;
++      }
++      static std::atomic<bool> gia_detto{false};
++      if (!gia_detto.exchange(true)) {
++        LOG(INFO) << "droidmedia: first frame, format " << info.format << " "
++                  << info.width << "x" << info.height << " visible "
++                  << visible.ToString() << " ystride " << y.ystride << " cstride "
++                  << y.cstride << " chroma_step " << y.chroma_step << " ts " << ts_ns;
++      }
++      scoped_refptr<VideoFrame> frame = self->frame_pool_.CreateFrame(
++          PIXEL_FORMAT_I420, visible, gfx::Rect(visible), visible,
++          base::Nanoseconds(ts_ns));  // droidmedia gives nanoseconds out (see Decode)
++      if (!frame) {
++        return;
++      }
++      const int ys = static_cast<int>(y.ystride), cs = static_cast<int>(y.cstride);
++      const uint8_t* src_y = static_cast<const uint8_t*>(y.y) + cy * ys + cx;
++      const uint8_t* cb = static_cast<const uint8_t*>(y.cb);
++      const uint8_t* cr = static_cast<const uint8_t*>(y.cr);
++      int rc = -1;
++      if (y.chroma_step == 1) {  // planar: I420, or YV12 (cr first in memory; the pointers say)
++        const size_t off = static_cast<size_t>(cy / 2) * cs + cx / 2;
++        rc = libyuv::I420Copy(
++            src_y, ys, cb + off, cs, cr + off, cs,
++            frame->writable_data(VideoFrame::kYPlane), frame->stride(VideoFrame::kYPlane),
++            frame->writable_data(VideoFrame::kUPlane), frame->stride(VideoFrame::kUPlane),
++            frame->writable_data(VideoFrame::kVPlane), frame->stride(VideoFrame::kVPlane),
++            visible.width(), visible.height());
++      } else if (y.chroma_step == 2) {  // semi-planar: NV12 (cb, cr) or NV21 (cr, cb)
++        const size_t off = static_cast<size_t>(cy / 2) * cs + (cx & ~1);
++        const bool nv12 = cr == cb + 1;
++        const uint8_t* uv = (nv12 ? cb : cr) + off;
++        auto convert = nv12 ? &libyuv::NV12ToI420 : &libyuv::NV21ToI420;
++        rc = convert(
++            src_y, ys, uv, cs,
++            frame->writable_data(VideoFrame::kYPlane), frame->stride(VideoFrame::kYPlane),
++            frame->writable_data(VideoFrame::kUPlane), frame->stride(VideoFrame::kUPlane),
++            frame->writable_data(VideoFrame::kVPlane), frame->stride(VideoFrame::kVPlane),
++            visible.width(), visible.height());
++      }
++      if (rc != 0) {
++        LOG(ERROR) << "droidmedia: frame conversion failed (" << rc << ", chroma_step "
++                   << y.chroma_step << ")";
++        self->broken_.store(true, std::memory_order_relaxed);
++        return;
++      }
++      ++self->consegnati_;
++      self->task_runner_->PostTask(
++          FROM_HERE, base::BindOnce(&DroidVideoDecoder::DeliverFrameOnSequence,
++                                    self->weak_self_, std::move(frame),
++                                    self->gen_.load(std::memory_order_relaxed)));
++    });
++    droid_media_buffer_unlock(buffer);
++    lock_failures.store(0, std::memory_order_relaxed);
++  } else if (lock_failures.fetch_add(1, std::memory_order_relaxed) + 1 == 30) {
++    // 30 frames in a row we cannot read: stop pretending, the pipeline goes to software.
++    LOG(ERROR) << "droidmedia: lock_ycbcr fails on every frame, passing to software";
++    ponte->Con([](DroidVideoDecoder* self) { self->broken_.store(true, std::memory_order_relaxed); });
++  }
++  // Back to the codec; a new buffer comes with every frame, so ours goes too.
++  droid_media_buffer_release(buffer, nullptr, nullptr);
++  droid_media_buffer_destroy(buffer);
++  return true;
++}
++
++void DroidVideoDecoder::DeliverFrameOnSequence(scoped_refptr<VideoFrame> frame, uint32_t gen) {
++  if (gen != gen_.load(std::memory_order_relaxed)) {
++    return;  // from before a Reset or a new Initialize (a seek): old picture, drop it
++  }
+   // Decodificato dal chip: lo dice allo storico delle prestazioni (29 nov).
+   frame->metadata().power_efficient = true;
+   if (output_cb_) {
+--- a/src/3rdparty/chromium/media/filters/droid_video_decoder.h	2026-12-12 02:14:54.853500030 +0100
++++ b/src/3rdparty/chromium/media/filters/droid_video_decoder.h	2026-12-12 02:14:54.855119889 +0100
+@@ -22,6 +22,7 @@
+ #include "media/base/media_export.h"
+ #include "media/base/video_decoder.h"
+ #include "media/base/video_decoder_config.h"
++#include "media/base/video_frame_pool.h"
+ 
+ // Solo i tipi OPACHI di droidmedia sono forward-dichiarabili: il suo header
+ // li definisce come `typedef struct _DroidMediaCodec DroidMediaCodec;`.
+@@ -130,11 +131,14 @@
+   // callback C vero e' una lambda senza cattura dentro Initialize(), che si
+   // converte nel puntatore a funzione con la firma esatta e ci passa questo.
+   static void OnDataAvailable(void* data, void* encoded);
++ public:  // called from a captureless lambda in AvviaCodec
++  static bool OnFrameAvailable(void* data, void* buffer);
++ private:
+   static void OnSignalEos(void* data);
+   static void OnError(void* data, int err);
+   static int OnSizeChanged(void* data, int32_t width, int32_t height);
+ 
+-  void DeliverFrameOnSequence(scoped_refptr<VideoFrame> frame);
++  void DeliverFrameOnSequence(scoped_refptr<VideoFrame> frame, uint32_t gen);
+ 
+   // Traduce il codec di Chromium nel MIME Android ("video/avc",
+   // "video/x-vnd.on2.vp9", ...). Stringa vuota = codec che non proviamo.
+@@ -149,6 +153,10 @@
+   // ferma su un video che non parte (incidente del 18/09). Lo scrive il thread
+   // del loop di droidmedia e lo legge la sequence di Chromium: atomico.
+   std::atomic<bool> broken_{false};
++  // Bumped by Reset and Initialize: a frame posted under an older value is dropped.
++  std::atomic<uint32_t> gen_{0};
++  // Reuses the I420 frames (thread-safe: filled on the vendor thread).
++  VideoFramePool frame_pool_;
+ 
+   // Quanti fotogrammi abbiamo davvero consegnato: serve a leggere il ciclo di
+   // vita nei log (quando si blocca, e dopo quanti frame).

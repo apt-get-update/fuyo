@@ -8,7 +8,6 @@ Icon=fuyo
 Exec=/usr/bin/fuyo %U
 MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
 X-Nemo-Application-Type=no-invoker
-X-Nemo-Single-Instance=no
 X-Maemo-Service=dragon.fuyo
 X-Maemo-Object-Path=/
 X-Maemo-Method=dragon.fuyo.openUrl

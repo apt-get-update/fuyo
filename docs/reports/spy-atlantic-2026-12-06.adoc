@@ -1,0 +1,36 @@
+= The Spy's Note
+:revdate: 06/12/2026
+:pdf-theme: parchment
+:pdf-themesdir: {docdir}
+:pdf-fontsdir: {docdir}/fonts
+:imagesdir: {docdir}
+:notitle:
+
+[.seal]
+For Kami-sama's eyes alone · carried back from Atlantic
+
+== 扶揺 Fuyō: what is left
+
+[.verdict]
+Built: *Sailfish's own pickers* for files and colours, *Find in page*, *cookie banners refused* (DuckDuckGo's autoconsent, one switch), *reopen closed tab*, *downloads in Sailfish's Transfers*, *history search off the screen's thread*. ䷫ 44: take in only what is native and proven.
+
+=== To test, on the phone
+
+. *Install 0.1.0-7* (`make phone-install PHONE=jolla`): it brings Keel's pickers from Reef.
+. *The picker's list* in Sailjail: Tracker answered empty in the test copy; else Fuyō uses Keel's folder scan.
+. *Sound in Sailjail:* play a video; if it stops after half a second, an audio policy rule.
+. *Cookie banners* on a real site; *Transfers* from inside Sailjail.
+. *Date, time and drop-down fields;* *Chromium's own sandbox* inside Sailjail.
+
+=== Still to build
+
+. *AdBlock, measured:* the domain table halves each check, 8.0 → 4.2 ms a request. The last 8 400 rules are still tried one by one: a keyword index, as uBlock Origin's, would end that. M–L.
+
+=== Yours to choose
+
+. The site colour switch: keep it, or the colour always on?
+. Settings from 23 to 14 (keep the home page).
+. The icon: Hiroshige's eagle; the leaf in Edo-murasaki.
+. A web app on the home screen, from a bookmark.
+. Send the AdBlock `domain=` fix to Falkon.
+. The AdBlock keyword index, now or later.

@@ -34,6 +34,9 @@ int main(int argc, char **argv)
     QFile status("/proc/self/status");
     if (status.open(QIODevice::ReadOnly) && status.readAll().contains("NoNewPrivs:\t1"))
         qputenv("QTWEBENGINE_DISABLE_SANDBOX", "1");
+    // Web processes use fuyo-webengine's library (camera, hardware video).
+    QByteArray libs = qgetenv("LD_LIBRARY_PATH");
+    qputenv("LD_LIBRARY_PATH", libs.isEmpty() ? "/usr/lib64/fuyo" : libs + ":/usr/lib64/fuyo");
     AdBlockResources::registerScheme();
     QtWebEngineQuick::initialize();
     QCoreApplication::setOrganizationName("dragon");
