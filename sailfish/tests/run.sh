@@ -74,6 +74,11 @@ done
 
 if [ -s "$B/failed" ]; then
     echo "FAILED: $(tr '\n' ' ' < "$B/failed")" >&2
+    if [ -z "$1" ]; then # the README's badge turns red: failed functions, else failed programs
+        n=$(cat $B/tst_*.txt | sed -n 's/^Totals: [0-9]* passed, \([0-9]*\) failed.*/\1/p' | awk '{ s += $1 } END { print s + 0 }')
+        [ "$n" -gt 0 ] || n=$(wc -l < "$B/failed")
+        ./badge.sh tests "$n failed" fail > ../../docs/tests.svg
+    fi
     rm "$B/failed"
     exit 1
 fi

@@ -62,5 +62,12 @@ if [ -x "$QT_BIN/qmllint" ]; then
 else
     echo "qmllint: not run, no $QT_BIN/qmllint (set QT_BIN)"
 fi
-[ "$others" -eq 0 ] && [ "$found" -eq 0 ] && [ "$qml" -eq 0 ] || exit 1
-tests/badge.sh lint clean > ../docs/lint.svg # the README's badge
+# The README's badge: clean, or the findings counted (red).
+n=$((others + found + $(grep -c '^Warning' $B/qmllint.log 2>/dev/null || true)))
+if [ "$n" -eq 0 ] && [ "$qml" -eq 0 ]; then
+    tests/badge.sh lint clean > ../docs/lint.svg
+else
+    if [ "$n" -gt 0 ]; then v="$n issues"; else v=failed; fi
+    tests/badge.sh lint "$v" fail > ../docs/lint.svg
+    exit 1
+fi
