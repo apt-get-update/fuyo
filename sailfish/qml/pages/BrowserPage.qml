@@ -322,10 +322,10 @@ Page {
     // page's certificate only on an error: no issuer here.)
     function siteInfo() {
         var u = bar.url, host = u.replace(/^\w+:\/\//, "").replace(/[\/:?#].*$/, "")
-        var trusted = store.sslAllowed(host) // qmllint disable unqualified
+        var trusted = store.sslAllowed(u) // qmllint disable unqualified
         var rows = []
         if (trusted) rows.push({ icon: "image://theme/icon-m-clear", text: qsTr("Forget the certificate exception"), action: function () {
-            store.set("sslAllowed", store.settings.sslAllowed.filter(function (h) { return h !== host })) // qmllint disable unqualified
+            store.forgetSsl(u) // qmllint disable unqualified
         } })
         rows.push({ icon: "image://theme/icon-m-browser-permissions", text: qsTr("Site settings"), action: function () { pageStack.push(Qt.resolvedUrl("SitePage.qml"), { url: u }) } })
         sheet.open(host + "\n" + (u.indexOf("https://") !== 0 ? qsTr("Not encrypted (http)")
@@ -381,7 +381,7 @@ Page {
     }
 
     // A certificate the engine refuses (Falkon's SslErrorDialog): go back, go on once, or
-    // always for this site.
+    // always for this site with this certificate (Store::allowSsl()).
     function askCertificate(e) {
         var host = e.url.toString().replace(/^\w+:\/\//, "").replace(/[\/:?#].*$/, "")
         var no = function () { e.rejectCertificate() }
@@ -389,7 +389,7 @@ Page {
         ask(qsTr("%1 is not safe: %2").arg(host).arg(e.description), [
             { text: qsTr("Go back"), action: no },
             { text: qsTr("Go on this time"), action: function () { e.acceptCertificate() } },
-            { text: qsTr("Always go on to %1").arg(host), action: function () { store.allowSsl(host); e.acceptCertificate() } } // qmllint disable unqualified
+            { text: qsTr("Always go on to %1").arg(host), action: function () { store.allowSsl(e); e.acceptCertificate() } } // qmllint disable unqualified
         ], no)
     }
 
@@ -424,7 +424,7 @@ Page {
         // Where to? Sailfish's folder picker at once; no folder, no download (and no word of it).
         function onDownloadAsk(id, name, bytes) {
             try {
-                var folder = pageStack.push(Qt.createQmlObject("import QtQuick; import Sailfish.Pickers 1.0; Component { FolderPickerDialog {} }", page),
+                let folder = pageStack.push(Qt.createQmlObject("import QtQuick; import Sailfish.Pickers 1.0; Component { FolderPickerDialog {} }", page),
                                             { title: name + (bytes > 0 ? " (" + Format.formatFileSize(bytes) + ")" : "") })
                 folder.accepted.connect(function () { store.answerDownload(id, folder.selectedPath) }) // qmllint disable unqualified
                 folder.rejected.connect(function () { store.answerDownload(id, "") }) // qmllint disable unqualified
@@ -444,11 +444,11 @@ Page {
         var mime = all("image/") ? "image/*" : all("audio/") ? "audio/*" : all("video/") ? "video/*" : ""
         try {
             if (r.mode === FileDialogRequest.FileModeUploadFolder) {
-                var folder = pageStack.push(Qt.createQmlObject("import QtQuick; import Sailfish.Pickers 1.0; Component { FolderPickerDialog {} }", page))
+                let folder = pageStack.push(Qt.createQmlObject("import QtQuick; import Sailfish.Pickers 1.0; Component { FolderPickerDialog {} }", page))
                 folder.accepted.connect(function () { r.dialogAccept([folder.selectedPath]) })
                 folder.rejected.connect(function () { r.dialogReject() })
             } else if (r.mode === FileDialogRequest.FileModeOpen || r.mode === FileDialogRequest.FileModeOpenMultiple) {
-                var reply = geckoReply(function (data) {
+                let reply = geckoReply(function (data) {
                     var paths = (data.items || []).filter(function (p) { return p !== "" })
                     if (data.accepted && paths.length > 0) r.dialogAccept(paths); else r.dialogReject()
                 })
@@ -468,7 +468,7 @@ Page {
     function pickColor(r) {
         var reply = geckoReply(function (data) { if (data.accepted) r.dialogAccept(data.color); else r.dialogReject() })
         try {
-            var comp = Qt.createQmlObject("import QtQuick; import Sailfish.WebView.Pickers 1.0; Component { WebColorPickerPage {} }", page)
+            let comp = Qt.createQmlObject("import QtQuick; import Sailfish.WebView.Pickers 1.0; Component { WebColorPickerPage {} }", page)
             pageStack.push(comp, { contentItem: reply, initialColor: r.color.toString() })
         } catch (e) {
             console.warn("pickers:", e)

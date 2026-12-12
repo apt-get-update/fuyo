@@ -1,6 +1,7 @@
 #!/bin/sh
 # run.sh: Fuyō's C++ tests, built for this machine (not the phone) with its own Qt 6, then run.
-# Only the code without a screen: AdBlock, bookmarks' HTML import/export, file name helpers.
+# Only the code without a screen: AdBlock, bookmarks' HTML import/export, file name helpers,
+# the schemes opened from outside.
 # QtWebEngine is not needed: tests/stubs/ stands in for the bit the AdBlock core reads.
 #   run.sh             build and run every test, with AddressSanitizer and UBSan
 #   run.sh adblock     only tst_adblock
@@ -45,6 +46,7 @@ else
 adblock $adblock
 bookmarkshtml $bookmarks
 qztools tools/qztools.cpp
+links links.cpp
 fuzz $adblock $bookmarks
 "
 fi

@@ -68,6 +68,8 @@ WebEngineView {
     backgroundColor: Theme.colorScheme === Theme.LightOnDark ? "black" : "white"
     settings.dnsPrefetchEnabled: true
     settings.webRTCPublicInterfacesOnly: true // as Falkon: no local addresses to the sites
+    // A file:// page (a download opened from its notification) reads no other local file.
+    settings.localContentCanAccessFileUrls: false
     // Falkon's AutoFill hears the page's login forms on this channel, in the application's world.
     webChannel: store.webChannel // qmllint disable unqualified
     webChannelWorld: WebEngineScript.ApplicationWorld
@@ -242,11 +244,10 @@ WebEngineView {
         Qt.callLater(reload)
     }
 
-    // A certificate the engine refuses: a site allowed before goes on, else the page asks
-    // (Falkon's NetworkManager::certificateError()).
+    // A certificate the engine refuses: one allowed before for this site goes on, else the page
+    // asks (Falkon's NetworkManager::certificateError(); the exception is by certificate too).
     onCertificateError: function (error) {
-        var host = error.url.toString().replace(/^\w+:\/\//, "").replace(/[\/:?#].*$/, "")
-        if (error.overridable && store.sslAllowed(host)) { error.acceptCertificate(); return } // qmllint disable unqualified
+        if (error.overridable && store.sslAccepted(error)) { error.acceptCertificate(); return } // qmllint disable unqualified
         error.defer()
         certificate(error)
     }

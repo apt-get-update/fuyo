@@ -21,6 +21,7 @@
 
 #include "adblock/blocker.h"
 #include "interceptor.h"
+#include "links.h"
 #include "store.h"
 
 int main(int argc, char **argv)
@@ -111,7 +112,8 @@ int main(int argc, char **argv)
 
     view->rootContext()->setContextProperty("store", &store);
     view->rootContext()->setContextProperty("adblock", &adblock);
-    view->rootContext()->setContextProperty("startUrl", links.isEmpty() ? qEnvironmentVariable("FUYO_URL") : links.last());
+    const QString start = links.isEmpty() ? qEnvironmentVariable("FUYO_URL") : links.last();
+    view->rootContext()->setContextProperty("startUrl", openable(start) ? start : QString()); // links.h
     view->rootContext()->setContextProperty("perf", qEnvironmentVariableIsSet("FUYO_PERF"));
     view->setSource(QUrl::fromLocalFile(qml + "/fuyo.qml"));
     view->show();

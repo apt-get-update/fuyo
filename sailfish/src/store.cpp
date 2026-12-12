@@ -1,4 +1,5 @@
 #include "store.h"
+#include "links.h"
 #include "gm_manager.h"
 #include "bookmarkitem.h"
 #include "bookmarks.h"
@@ -39,6 +40,7 @@
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QSqlRecord>
+#include <QSslCertificate>
 #include <QUrl>
 #include <QUrlQuery>
 #include <QStandardPaths>
@@ -1207,22 +1209,55 @@ QString Store::desktopScript() const
            " set('maxTouchPoints', 0); set('userAgentData', undefined); })()";
 }
 
-bool Store::sslAllowed(const QString &host) const
+// An exception's key: the host, then the SHA-256 of its own certificate (the chain's first);
+// "" without one. (Before, the host alone: those entries let nothing through now.)
+static QString sslKey(const QWebEngineCertificateError &error)
 {
-    return m_settings["sslAllowed"].toStringList().contains(host);
+    const QList<QSslCertificate> chain = error.certificateChain();
+    const QString host = error.url().host();
+    if (chain.isEmpty() || chain.first().isNull() || host.isEmpty())
+        return {};
+    return host + ' ' + QString::fromLatin1(chain.first().digest(QCryptographicHash::Sha256).toHex());
 }
 
-void Store::allowSsl(const QString &host)
+bool Store::sslAllowed(const QString &url) const
 {
-    QVariantList list = m_settings["sslAllowed"].toList();
-    if (!list.contains(host))
-        set("sslAllowed", list << host);
+    const QString host = QUrl(url).host() + ' ';
+    const QStringList list = m_settings["sslAllowed"].toStringList();
+    return std::any_of(list.begin(), list.end(), [&](const QString &key) { return key.startsWith(host); });
+}
+
+bool Store::sslAccepted(const QWebEngineCertificateError &error) const
+{
+    const QString key = sslKey(error);
+    return !key.isEmpty() && m_settings["sslAllowed"].toStringList().contains(key);
+}
+
+void Store::allowSsl(const QWebEngineCertificateError &error)
+{
+    const QString key = sslKey(error);
+    QStringList list = m_settings["sslAllowed"].toStringList();
+    if (key.isEmpty() || list.contains(key))
+        return;
+    list.removeAll(error.url().host()); // its old entry, by host only
+    set("sslAllowed", list << key);
+}
+
+void Store::forgetSsl(const QString &url)
+{
+    const QString host = QUrl(url).host();
+    QStringList list = m_settings["sslAllowed"].toStringList();
+    list.removeIf([&](const QString &key) { return key == host || key.startsWith(host + ' '); });
+    set("sslAllowed", list);
 }
 
 void Store::openUrl(const QStringList &urls)
 {
     for (const QString &url : urls)
-        emit openRequested(url);
+        if (openable(url)) // web pages and files only (links.h)
+            emit openRequested(url);
+        else
+            qWarning("openUrl: not opened: %s", qPrintable(url));
     if (urls.isEmpty())
         emit openRequested(QString());
 }

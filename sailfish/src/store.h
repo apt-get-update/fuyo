@@ -14,6 +14,7 @@
 #include <QPointer>
 #include <QSqlDatabase>
 #include <QVariantList>
+#include <QWebEngineCertificateError>
 #include <QWebEnginePermission>
 #include <atomic>
 #include <functional>
@@ -189,13 +190,16 @@ public:
     Q_INVOKABLE void keepSiteColour(const QString &host, const QString &colour);
     Q_INVOKABLE void fetchSiteColour(const QString &url);
 
-    // Certificates the user let through, by host (Falkon's IgnoredSslHosts).
-    Q_INVOKABLE bool sslAllowed(const QString &host) const;
+    // Certificates the user let through (Falkon's IgnoredSslHosts), each by its host and its
+    // SHA-256: sslAccepted() for this one, sslAllowed() for any on the URL's host.
+    Q_INVOKABLE bool sslAllowed(const QString &url) const;
+    Q_INVOKABLE bool sslAccepted(const QWebEngineCertificateError &error) const;
+    Q_INVOKABLE void forgetSsl(const QString &url);
     // Desktop pages for one site (the desktopSites setting: hosts, no "www."; the others get the
     // phone's pages): the interceptor's user agent, and desktopScript() for the
     // page's own scripts (navigator.userAgent...), "" with no such site.
     Q_INVOKABLE QString desktopScript() const;
-    Q_INVOKABLE void allowSsl(const QString &host);
+    Q_INVOKABLE void allowSsl(const QWebEngineCertificateError &error);
 
 public slots:
     // Over D-Bus (dragon.fuyo /, as the launcher sends links: X-Maemo-Method): each URL in a
