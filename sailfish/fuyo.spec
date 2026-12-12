@@ -10,6 +10,8 @@ Requires:   shipwright-keel-silica >= 0.1.0-36.2
 Requires:   shipwright-keel-sailfishapp >= 0.1.0-17.1
 Requires:   shipwright-keel-platform-webview
 Requires:   shipwright-keel-platform-pickers >= 0.1.0-22.1
+# Nemo.Ngf: the haptics (Silica's pulley); without it they are silently gone.
+Requires:   shipwright-keel-nemo-compat
 Requires:   qt6-qtdeclarative
 Requires:   qt6-qtwebengine >= 6.8.4
 Requires:   fuyo-webengine >= 6.8.4-4
