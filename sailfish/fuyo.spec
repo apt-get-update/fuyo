@@ -1,9 +1,9 @@
-# 扶揺 Fuyō for Sailfish OS (aarch64): a Silica UI on Keel (Silica on Qt 6, from Reef's repo)
+# 扶揺 Fuyō for Sailfish OS (aarch64): a Silica UI on Keel (Silica on Qt 6, our fork)
 # over QtWebEngine 6.8 (Chum testing). Built by sailfish/build.sh rpm on the build machine.
 Name:       fuyo
-Version:    0.4.2
+Version:    0.4.3
 Release:    1
-Summary:    Web browser, after KDE's Falkon
+Summary:    Web browser, built on KDE Falkon's code
 License:    GPL-3.0-or-later
 URL:        https://github.com/apt-get-update/fuyo
 Requires:   shipwright-keel-silica >= 0.1.0-36.2
@@ -14,14 +14,35 @@ Requires:   shipwright-keel-platform-pickers >= 0.1.0-22.1
 Requires:   shipwright-keel-nemo-compat
 Requires:   qt6-qtdeclarative
 Requires:   qt6-qtwebengine >= 6.8.4
-Requires:   fuyo-webengine >= 6.8.4-6
+# Camera and hardware video. Without it Chum's engine runs (main.cpp), so a Chum engine
+# update drops only fuyo-webengine, not Fuyō.
+Recommends: fuyo-webengine >= 6.8.4-6
 Requires:   qt6-qtwayland
 Requires:   qt6-sfos-maliit-platforminputcontext
 
 %description
-扶揺 Fuyō: a Silica browser on QtWebEngine, after KDE's Falkon. The site's colour on the bar
+扶揺 Fuyō: a Silica browser on QtWebEngine, built on KDE Falkon's code. The site's colour on the bar
 and the pages, the Speed Dial, Falkon's bookmarks and history files, YouTube on Invidious,
 EasyList through Falkon's AdBlock core.
+
+# This description section includes metadata for SailfishOS:Chum, see
+# https://github.com/sailfishos-chum/main/blob/main/Metadata.md
+%if 0%{?_chum}
+Title: Fuyō
+Type: desktop-application
+DeveloperName: apt-get-update
+Categories:
+ - Network
+ - WebBrowser
+Custom:
+  Repo: https://github.com/apt-get-update/fuyo
+PackageIcon: https://github.com/apt-get-update/fuyo/raw/master/sailfish/icons/172.png
+Screenshots:
+ - https://github.com/apt-get-update/fuyo/raw/master/docs/shots/sailfish.png
+ - https://github.com/apt-get-update/fuyo/raw/master/docs/shots/sailfish-tabs.png
+ - https://github.com/apt-get-update/fuyo/raw/master/docs/shots/sailfish-menu.png
+ - https://github.com/apt-get-update/fuyo/raw/master/docs/shots/sailfish-settings.png
+%endif
 
 %prep
 # Built by sailfish/build.sh on the build machine, from the source tree (%{src}).
