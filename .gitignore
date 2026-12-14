@@ -14,3 +14,6 @@ dist/
 /sailfish/.rpmbuild/
 /sailfish/tests/.build/
 /sailfish/webengine/.work/
+
+# nix-direnv's cached shell (the .envrc's `use flake`).
+/.direnv/
