@@ -65,6 +65,8 @@ devel-su sh -c "$(curl -fsSL https://raw.githubusercontent.com/apt-get-update/fu
 
 It installs Qt 6 and QtWebEngine (from Chum), Fuyō's own WebEngine core for the camera and video, https://github.com/apt-get-update/shipwright-open[our fork of Keel] and Fuyō. Read the https://github.com/apt-get-update/fuyo/blob/master/sailfish/install.sh[script] first if you like.
 
+The Chum testing repo stays on afterwards: Qt 6 is only there. To remove Fuyō: `devel-su pkcon remove fuyo fuyo-webengine`.
+
 To build it yourself:
 
 [source,sh]

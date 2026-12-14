@@ -5,7 +5,9 @@ Name:       fuyo-webengine
 Version:    6.8.4
 Release:    6
 Summary:    QtWebEngine core with camera and hardware video, for Fuyō
-License:    LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
+# Qt's choice (LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only) with RootGPT's droidmedia
+# decoder (RooTitanium, GPL-3.0-or-later) leaves GPL-3.0-only.
+License:    GPL-3.0-only
 URL:        https://github.com/apt-get-update/fuyo
 Requires:   qt6-qtwebengine = %{version}
 Requires:   droidmedia
