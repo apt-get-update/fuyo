@@ -4,11 +4,12 @@
 PHONE ?= jolla
 SAILFISH = sailfish/build.sh
 
-.PHONY: help test check bench phone phone-install phone-dev phone-dials store clean
+.PHONY: help test check secrets bench phone phone-install phone-dev phone-dials store clean
 
 help:
 	@echo "make test            the C++ tests and fuzzing, with AddressSanitizer and UBSan (sailfish/tests/run.sh)"
-	@echo "make check           all of src/ with strict warnings and GCC's static analyzer (sailfish/tests/check.sh)"
+	@echo "make check           all of src/ with strict warnings and GCC's static analyzer (sailfish/tests/check.sh), then make secrets"
+	@echo "make secrets         gitleaks: the git history, the changes and the new files (.gitleaksignore)"
 	@echo "make bench           the AdBlock benchmark, with its time budgets (sailfish/tests/run.sh bench)"
 	@echo "make phone           Sailfish OS packages (sailfish/RPMS/: fuyo and fuyo-webengine; WORK=)"
 	@echo "make phone-install   build and install it on PHONE"
@@ -21,7 +22,10 @@ test:
 	sailfish/tests/run.sh
 
 check:
-	sailfish/tests/check.sh
+	@rc=0; sailfish/tests/check.sh || rc=1; sailfish/tests/secrets.sh || rc=1; exit $$rc
+
+secrets:
+	sailfish/tests/secrets.sh
 
 bench:
 	sailfish/tests/run.sh bench

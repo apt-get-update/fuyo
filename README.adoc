@@ -1,6 +1,6 @@
 = 扶揺 Fuyō
 
-image:docs/tests.svg[Tests] image:docs/lint.svg[Lint]
+image:docs/tests.svg[Tests] image:docs/lint.svg[Lint] image:docs/secrets.svg[Secrets]
 
 == 🦅 2026, the year of the Falkon
 
