@@ -84,6 +84,7 @@ frost.alpha_composite(tint)
 wind = supersampled(lambda d: [d.line(curve(p), fill=80, width=7 * A, joint="curve") for p in (
     [(40, 760), (300, 600), (560, 940), (990, 640)], [(40, 840), (320, 680), (600, 1020), (990, 720)])])
 frost.alpha_composite(white(wind))
+back = frost.copy()
 bird = falcon(700)
 frost.alpha_composite(bird, ((870 - bird.width) // 2, 470 - bird.height // 2))
 
@@ -93,10 +94,17 @@ icon.alpha_composite(clip(frost, sleeve))
 icon.save("icon.png")
 
 # Sailfish OS: no padding, the art fills a base shape of its launcher (Jolla's "Apps icon
-# story"): round but for a near-square top-right corner, as Ryūgin's.
+# story"): round but for a square top-right corner (r 1.423 of 86, as Jolla's; the sleeve's
+# own round corner left out), as Ryūgin's.
+# The falcon a little smaller, right and lower: the shape's round corner cut its left wingtip
+# (now 4.25 px of 86 clear of the edge): scaled by s around c, then moved by (dx, dy).
+s, c, dx, dy = 0.85, (440.0, 399.7), 17.1, 11.4
+bird = falcon(round(700 * s))
+x, y = c[0] + s * (435 - c[0]) + dx, c[1] + s * (470 - c[1]) + dy
+back.alpha_composite(bird, (round(x - bird.width / 2), round(y - bird.height / 2)))
 shape = supersampled(lambda d: (d.rounded_rectangle([0, 0, S * A - 1, S * A - 1], S * A // 2, fill=255),
-                                d.rounded_rectangle([S * A // 2, 0, S * A - 1, S * A // 2], S * A * 3 // 86, fill=255)))
-sailfish = clip(clip(frost, sleeve).crop((70, 150, 800, 880)).resize((S, S), Image.LANCZOS), shape)
+                                d.rounded_rectangle([S * A // 2, 0, S * A - 1, S * A // 2], round(1.423 / 86 * S * A), fill=255)))
+sailfish = clip(back.crop((70, 150, 800, 880)).resize((S, S), Image.LANCZOS), shape)
 os.makedirs("../icons", exist_ok=True)
 for n in (86, 108, 128, 172):
     sailfish.resize((n, n), Image.LANCZOS).save(f"../icons/{n}.png")

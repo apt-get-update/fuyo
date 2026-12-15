@@ -19,7 +19,8 @@ keel=$(curl -fsSL https://api.github.com/repos/apt-get-update/shipwright-open/re
 [ -n "$keel" ] || { echo "no Keel package found on GitHub: try again in a while" >&2; exit 1; }
 curl -fsSLO "$keel"
 tar xf "${keel##*/}"
-urls=$(curl -fsSL "https://api.github.com/repos/apt-get-update/$app/releases/latest" | assets | grep 'aarch64\.rpm$') || true
+# Keel comes from the fork's tar alone: the copies in the app's release are for Harpoon, and an older one beside it breaks the install.
+urls=$(curl -fsSL "https://api.github.com/repos/apt-get-update/$app/releases/latest" | assets | grep 'aarch64\.rpm$' | grep -v '/shipwright-keel-') || true
 [ -n "$urls" ] || { echo "no $app package found on GitHub: try again in a while" >&2; exit 1; }
 for u in $urls; do curl -fsSLO "$u"; done
 # Only what is new or newer: rpm refuses the same or an older version.
