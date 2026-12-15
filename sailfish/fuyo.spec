@@ -6,7 +6,7 @@ Release:    1
 Summary:    Web browser, built on KDE Falkon's code
 License:    GPL-3.0-or-later
 URL:        https://github.com/apt-get-update/fuyo
-Requires:   shipwright-keel-silica >= 0.1.0-36.2
+Requires:   shipwright-keel-silica >= 0.1.0-36.5
 Requires:   shipwright-keel-sailfishapp >= 0.1.0-17.1
 Requires:   shipwright-keel-platform-webview
 Requires:   shipwright-keel-platform-pickers >= 0.1.0-22.1
