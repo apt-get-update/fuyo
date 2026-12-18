@@ -9,33 +9,45 @@
 # (Qt's own drag cannot pass hidden tabs); every other tab keeps Falkon's sliding drag.
 # Each tab carries its stack in Falkon's session data (JSON), so stacks come back with the
 # session; a 'tabstackId' property on the tab mirrors the id, so lookups parse nothing.
+# Tags: right-click a tab > Tags. A category matches a part of the URL (you pick which part),
+# lives in the settings even with no tab open, and tags future tabs too — it never moves them.
+# « Stack all tabs » groups by tag first (a group of 2+ beats a lone tag, then the most specific
+# pattern wins), then by site; in a tag stack each tab is named by its most specific tag.
 # Settings: Preferences > Extensions > Tab stacks. Errors: tabstack.log next to extensions.ini.
 import functools
+import importlib.util
 import json
 import os
 import sys
 import time
 import traceback
 import uuid
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 import Falkon
 import shiboken6
 from PySide6 import QtCore
 from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, QSettings, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPalette, QPen
-from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QFrame,
-                               QGraphicsOpacityEffect,
-                               QHBoxLayout, QLabel, QLineEdit, QMenu, QToolButton,
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPainterPath, QPalette, QPen
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
+                               QFormLayout, QFrame, QGraphicsOpacityEffect,
+                               QHBoxLayout, QLabel, QLineEdit, QListWidget, QMenu, QMessageBox,
+                               QPushButton, QRadioButton, QSpinBox, QToolButton,
                                QVBoxLayout, QWidget)
 
 KEY = 'tabstack'          # session data key
 OUT = '-'                 # session data of a tab taken out of a stack: never joins again by itself
-CONF = {'autoopen': 1, 'closebuttons': 0}  # 0/1, the settings
+CONF = {'autoopen': 1, 'autofold': 1, 'closebuttons': 0, 'tabwidth': 200}  # 0/1, the settings; tabwidth in px
 DELAY = 450  # ms a dragged tab stays over another before they stack
+FALLBACK_ICON = QIcon.fromTheme('applications-internet') or QIcon.fromTheme('text-html')  # no member has a favicon
 # nine pigments (nezumi, ai, bengara, kincha, matcha, sakura, fuji, asagi, kaki), then « site » (the front tab's favicon colour, as Tint
 # finds it) and none (the desktop's accent: the kintsugi gold)
 SWATCHES = ['#9a958c', '#5f7d95', '#a8594a', '#c69a3f', '#7d8f5a', '#c98f96', '#8f80a8', '#5f9ea0', '#c47a45']
+CATS = []  # tags: [{id, name, color, patterns}], in priority order; kept in the settings
+# the tag rules, pure string logic in their own file so the tests run without Falkon
+_spec = importlib.util.spec_from_file_location('tabstack_rules', os.path.join(os.path.dirname(__file__), 'rules.py'))
+rules = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(rules)
 PLUGIN = None
 LOG = None
 
@@ -215,6 +227,213 @@ class Editor(QFrame):
         super().closeEvent(ev)
 
 
+class Swatches(QWidget):
+    """The pigment row of the stack editor, for the tag dialogs."""
+    def __init__(self, color):
+        super().__init__()
+        self.color = color
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+        self.buttons = {}
+        for c in SWATCHES + ['site', '']:
+            b = QToolButton()
+            b.setFixedSize(22, 22)
+            if c == 'site':
+                b.setText('◐')
+                b.setToolTip("The site's colour")
+            elif not c:
+                b.setText('⊘')
+                b.setToolTip("The desktop's accent")
+            b.clicked.connect(lambda _=False, c=c: self.set_color(c))
+            row.addWidget(b)
+            self.buttons[c] = b
+        self.set_color(color)
+
+    def set_color(self, c):
+        self.color = c
+        for k, b in self.buttons.items():
+            ring = '2px solid palette(highlighted-text)' if k == c else '1px solid palette(mid)'
+            look = 'border-radius: 11px; border: %s;' % ring
+            if k and k != 'site':
+                look += ' background: %s;' % k
+            b.setStyleSheet('QToolButton { %s }' % look)
+
+
+class CatDialog(QDialog):
+    """A tag's name and colour (a new tag, or an edit)."""
+    def __init__(self, parent, cat=None):
+        super().__init__(parent)
+        self.setWindowTitle('New tag' if cat is None else 'Edit tag')
+        box = QVBoxLayout(self)
+        form = QFormLayout()
+        self.name = QLineEdit(cat['name'] if cat else '')
+        self.name.setPlaceholderText('Tag name')
+        form.addRow('Name', self.name)
+        self.sw = Swatches(cat['color'] if cat else 'site')
+        form.addRow('Colour', self.sw)
+        box.addLayout(form)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        box.addWidget(bb)
+
+    def accept(self):
+        if not self.name.text().strip():
+            self.name.setFocus()
+            return
+        super().accept()
+
+
+class PatternsDialog(QDialog):
+    """A tag's URL patterns: a '*' at the end matches anything after it. Changes apply at once."""
+    def __init__(self, parent, cat):
+        super().__init__(parent)
+        self.cat = cat
+        self.setWindowTitle('Patterns — %s' % cat['name'])
+        box = QVBoxLayout(self)
+        self.lst = QListWidget()
+        box.addWidget(self.lst)
+        row = QHBoxLayout()
+        self.line = QLineEdit()
+        self.line.setPlaceholderText('https://example.com/part*')
+        add, rem = QPushButton('Add'), QPushButton('Remove')
+        row.addWidget(self.line)
+        row.addWidget(add)
+        row.addWidget(rem)
+        box.addLayout(row)
+        bb = QDialogButtonBox(QDialogButtonBox.Close)
+        bb.rejected.connect(self.reject)
+        box.addWidget(bb)
+        self.refresh()
+        add.clicked.connect(self.add)
+        self.line.returnPressed.connect(self.add)
+        rem.clicked.connect(self.remove)
+
+    def refresh(self):
+        self.lst.clear()
+        self.lst.addItems(self.cat['patterns'])
+
+    def add(self):
+        p = self.line.text().strip()
+        if p and p not in self.cat['patterns']:
+            self.cat['patterns'].append(p)
+            self.line.clear()
+            self.refresh()
+            if PLUGIN:
+                PLUGIN.save_cats()
+
+    def remove(self):
+        i = self.lst.currentRow()
+        if 0 <= i < len(self.cat['patterns']):
+            del self.cat['patterns'][i]
+            self.refresh()
+            if PLUGIN:
+                PLUGIN.save_cats()
+
+
+class TagDialog(QDialog):
+    """Tag a tab: pick or create a category, then say which part of the URL it matches.
+    The counts show what each choice catches among the open tabs; it never moves a tab."""
+    def __init__(self, plugin, window, tab, cat=None, stack=None):
+        super().__init__(window)
+        self.plugin, self.window_, self.tab, self.stack = plugin, window, tab, stack
+        self.setWindowTitle('Save stack as tag' if stack else 'Tag a tab')
+        url = plugin.tab_url(tab)
+        box = QVBoxLayout(self)
+        form = QFormLayout()
+        self.cat = QComboBox()
+        self.cat.addItem('New tag…')
+        for c in CATS:
+            self.cat.addItem(c['name'])
+        if cat is not None:
+            self.cat.setCurrentIndex(CATS.index(cat) + 1)
+        form.addRow('Category', self.cat)
+        self.name = QLineEdit()
+        self.name.setPlaceholderText('Tag name')
+        if stack:
+            self.name.setText(plugin.stacks[stack]['name'])
+        form.addRow('Name', self.name)
+        color = cat['color'] if cat else (plugin.stacks[stack]['color'] if stack else 'site')
+        self.sw = Swatches(color)
+        form.addRow('Colour', self.sw)
+        box.addLayout(form)
+        self.radios = []
+        if not stack:  # a lone tab asks its scope; a stack already defines its own
+            box.addWidget(QLabel('Match which part of the URL?'))
+            self.group = QButtonGroup(self)
+            urls = [plugin.tab_url(t) for t in plugin.tabs(window)]
+            default = 0
+            for i, (label, pattern) in enumerate(rules.scopes(url)):
+                n = sum(1 for u in urls if rules.matches(pattern, u))
+                r = QRadioButton('%s  (%d open tabs)' % (label, n))
+                r.setToolTip(pattern)
+                self.group.addButton(r, i)
+                box.addWidget(r)
+                self.radios.append((r, pattern))
+                if n >= 2 and default == 0:
+                    default = i  # the most specific scope that already catches a group
+            self.custom = QLineEdit()
+            self.custom.setPlaceholderText('https://example.com/part*  (* = anything after)')
+            r = QRadioButton('Custom pattern')
+            self.group.addButton(r, len(self.radios))
+            box.addWidget(r)
+            box.addWidget(self.custom)
+            self.custom_radio = r
+            self.custom.textChanged.connect(self.custom_count)
+            self.group.buttons()[default].setChecked(True)
+        self.cat.currentIndexChanged.connect(self.sync_name)
+        self.sync_name()
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        box.addWidget(bb)
+        self.adjustSize()  # fit the content: 3 rows for a stack, the scope list for a tab
+
+    def sync_name(self):
+        new = self.cat.currentIndex() == 0
+        self.name.setEnabled(new)
+        self.sw.setEnabled(new)
+        if new and not self.name.text():
+            host = self.tab.url().host()
+            self.name.setText(host.split('.')[0] if host else '')
+
+    def custom_count(self, text):
+        n = sum(1 for t in self.plugin.tabs(self.window_)
+                if text and rules.matches(text, self.plugin.tab_url(t)))
+        self.custom_radio.setText('Custom pattern  (%d open tabs)' % n)
+
+    def accept(self):
+        i = self.cat.currentIndex()
+        if self.stack:  # the bridge: name + colour only; the stack defines its own scope
+            name = self.name.text().strip()
+            if i == 0 and not name:
+                self.name.setFocus()
+                return
+            self.plugin.save_stack_tag(self.window_, self.stack, name, self.sw.color,
+                                       CATS[i - 1] if i else None)
+            super().accept()
+            return
+        btn = self.group.checkedId()
+        pattern = self.custom.text().strip() if btn == len(self.radios) else self.radios[btn][1]
+        if not pattern:
+            self.custom.setFocus()
+            return
+        if i == 0:
+            name = self.name.text().strip()
+            if not name:
+                self.name.setFocus()
+                return
+            cat = {'id': uuid.uuid4().hex[:8], 'name': name, 'color': self.sw.color, 'patterns': []}
+            CATS.append(cat)
+        else:
+            cat = CATS[i - 1]
+        if pattern not in cat['patterns']:
+            cat['patterns'].append(pattern)
+        self.plugin.save_cats()
+        super().accept()
+
+
 class TabStack(Falkon.PluginInterface, QtCore.QObject):
     # Falkon makes this object without calling QObject's __init__: never connect its bound
     # methods (PySide crashes looking into it), always lambdas.
@@ -225,6 +444,10 @@ class TabStack(Falkon.PluginInterface, QtCore.QObject):
         self.settings = QSettings(os.path.join(settingsPath, 'extensions.ini'), QSettings.IniFormat)
         for k, v in CONF.items():
             CONF[k] = int(self.settings.value('TabStack/' + k, v))
+        try:
+            CATS[:] = json.loads(self.settings.value('TabStack/categories', '[]'))
+        except (TypeError, ValueError):
+            CATS[:] = []
         self.stacks = {}      # id -> {name, color, open, auto, front}
         self.links = []       # app and window connections, cut at quit
         self.tab_links = {}   # tab -> its connections, cut at quit, dropped when it closes
@@ -238,6 +461,7 @@ class TabStack(Falkon.PluginInterface, QtCore.QObject):
         self.conn(QApplication.instance().focusChanged, lambda old, new: self.focus_moved(new))
         for window in app.windows():
             self.watch(window)
+        self.set_tab_width()
 
     def unload(self):
         global PLUGIN
@@ -262,6 +486,7 @@ class TabStack(Falkon.PluginInterface, QtCore.QObject):
             w['helper'].removeEventFilter(w['filter'])
             shiboken6.delete(w['overlay'])  # now: at quit no event loop is left for deleteLater
         self.windows.clear()
+        self.stacks.clear()  # drop the tab wrappers: PyFalkon's quit GC invalidates them late
         PLUGIN = None
 
     def testPlugin(self):
@@ -288,9 +513,10 @@ class TabStack(Falkon.PluginInterface, QtCore.QObject):
         if helper is None or window in self.windows:
             return  # (ComboTabBar makes the unpinned bar first, the pinned one second)
         w = self.windows[window] = {
-            'helper': helper, 'overlay': Overlay(helper, window), 'filter': Filter(window),
+            'helper': helper,
+            'overlay': Overlay(helper, window), 'filter': Filter(window),
             'timer': QTimer(), 'hold': QTimer(), 'watchdog': QTimer(),
-            'groups': {}, 'heads': {}, 'labels': {}, 'hits': {}, 'drag': None, 'own': None, 'cand': None, 'target': None,
+            'groups': {}, 'heads': {}, 'labels': {}, 'hits': {}, 'icons': {}, 'drag': None, 'own': None, 'cand': None, 'target': None,
             'selected': [], 'anchor': None, 'eat_release': False}
         w['timer'].setSingleShot(True)
         w['timer'].timeout.connect(lambda: self.apply(window))
@@ -313,12 +539,15 @@ class TabStack(Falkon.PluginInterface, QtCore.QObject):
         QTimer.singleShot(1500, lambda: self.later(window))  # after the session's tabs come back
 
     def hook(self, tab):
-        """Title and icon changes redraw the bar of whatever window holds the tab then."""
+        """Title, icon and URL changes redraw the bar of whatever window holds the tab then."""
         if tab is None or tab in self.tab_links:
             return
         redraw = lambda *_: self.later(tab.browserWindow()) if alive(tab) else None
         self.conn(tab.titleChanged, redraw, tab)
         self.conn(tab.iconChanged, redraw, tab)
+        view = tab.webView()
+        if view is not None:
+            self.conn(view.urlChanged, redraw, tab)  # a new URL may change the tab's tags
 
     def inserted_soon(self, window, i):
         tab = tab_at(window.tabWidget(), i)  # now: the index may mean another tab later
@@ -418,6 +647,7 @@ class TabStack(Falkon.PluginInterface, QtCore.QObject):
         w = self.windows.get(window)
         if not w or not alive(window):
             return
+        self.set_tab_width()  # Falkon re-inits its metrics after plugins load: re-assert our width
         tw, bar = window.tabWidget(), window.tabWidget().tabBar()
         self.tab_links = {t: ls for t, ls in self.tab_links.items() if alive(t)}
         tabs = self.tabs(window)
@@ -429,6 +659,11 @@ class TabStack(Falkon.PluginInterface, QtCore.QObject):
                 self.register(s, d.get('name', ''), d.get('color', ''), d.get('open', True), d.get('keep', False))
             if s and t.isPinned():
                 self.leave(t)
+        for c in CATS:  # a tag's name and colour lead its stack
+            st = self.stacks.get(c['id'])
+            if st and (st['name'], st['color']) != (c['name'], c['color']):
+                st['name'], st['color'] = c['name'], c['color']
+                self.save(c['id'])
         g = self.groups(window)
         # a folded stack whose front tab moved alone (a drag out of the window, Falkon's moves):
         # the others follow it
@@ -478,8 +713,18 @@ class TabStack(Falkon.PluginInterface, QtCore.QObject):
             show = not st or st['open'] or t is st['front']
             text = None
             if st and not st['open'] and show:  # folded: its label is drawn centred (paint)
-                labels[sid(t)] = st['name'] or t.title()
+                key = sid(t)
+                labels[key] = st['name'] or t.url().host() or t.title()  # tag name, else site name
                 text = ''
+                if t.icon().isNull():  # Falkon's button shows the front's own icon; fill only an empty slot
+                    old = w['icons'].get(key)
+                    if old is None or old.cacheKey() == FALLBACK_ICON.cacheKey():  # favicons arrive late: retry
+                        icon = next((m.icon() for m in g[key] if not m.icon().isNull()), QIcon())
+                        w['icons'][key] = icon if not icon.isNull() else FALLBACK_ICON
+                else:
+                    w['icons'].pop(key, None)  # the front has one: never draw it twice
+            elif st and st['open']:
+                w['icons'].pop(sid(t), None)  # open: Falkon's favicon button shows; children keep their own titles
             if text is not None:
                 if bar.tabText(i) != text:
                     bar.setTabText(i, text)
@@ -548,7 +793,8 @@ class TabStack(Falkon.PluginInterface, QtCore.QObject):
                 if not st['open'] and CONF['autoopen'] and not pressed:
                     st['open'], st['auto'] = True, True
                     self.save(key)
-            elif st['auto']:
+            elif st['auto'] or (st['open'] and CONF['autofold'] and not pressed):
+                # leaving a stack folds it back (setting): fewer tabs shown, more room for the active one
                 st['open'], st['auto'] = False, False
                 self.save(key)
         self.later(window)
@@ -583,7 +829,7 @@ class TabStack(Falkon.PluginInterface, QtCore.QObject):
         """moving (tabs) joins target's stack, or both make a new one; moving lands after it."""
         key = sid(target)
         if not key:
-            key = self.new_stack()
+            key = self.new_stack(target.url().host(), 'site')  # a site group is named by its site
             self.join(target, key)
         before = self.after(window, key)
         while before in moving:
@@ -618,9 +864,218 @@ class TabStack(Falkon.PluginInterface, QtCore.QObject):
         for t in reversed(self.members(window, key)):
             tw.closeTab(t.tabIndex())
 
+    def copy_urls(self, tabs):
+        """The URLs of these tabs, one per line, in bar order — to the clipboard."""
+        tabs = sorted((t for t in tabs if alive(t)), key=lambda t: t.tabIndex())
+        QApplication.clipboard().setText('\n'.join(t.url().toString() for t in tabs))
+
+    def set_tab_width(self):
+        """Falkon caps every tab at 100px once the bar is crowded (TabBarTabMetrics, a global
+        QObject): the stack name then has ~20px left and elides to « … ». Raise that cap so
+        names fit; the bar scrolls more, which it already does with many tabs."""
+        m = next((w for w in QApplication.topLevelWidgets()
+                  if w.metaObject().className() == 'TabBarTabMetrics'), None)
+        if not m:
+            return
+        w = CONF['tabwidth']
+        want = {'overflowedWidth': w, 'normalMinWidth': w,
+                'activeMinWidth': w + 60, 'normalMaxWidth': max(250, w)}  # the active tab keeps a little more room
+        if all(m.property(k) == v for k, v in want.items()):
+            return
+        for k, v in want.items():
+            m.setProperty(k, v)
+        for window in Falkon.MainApplication.instance().windows():
+            if alive(window):
+                window.tabWidget().tabBar().setUpLayout()
+
     def same_site(self, window, tab):
         host = tab.url().host()
         return [t for t in self.tabs(window) if t is not tab and not t.isPinned() and host and t.url().host() == host]
+
+    # --- tags: categories with URL patterns, kept in the settings ---
+    def save_cats(self):
+        self.settings.setValue('TabStack/categories', json.dumps(CATS))
+        self.settings.sync()
+        for window in self.windows:
+            self.later(window)
+
+    def cat_by_id(self, key):
+        return next((c for c in CATS if c['id'] == key), None)
+
+    def tab_url(self, tab):
+        return tab.url().toString().split('#', 1)[0]
+
+    def tab_label(self, tab):
+        """The tab's most specific tag name, or None."""
+        url = self.tab_url(tab)
+        ms = rules.tab_cats(url, CATS)
+        if not ms:
+            return None
+        c = max(ms, key=lambda c: max(rules.specificity(p) for p in c['patterns'] if rules.matches(p, url)))
+        return c['name']
+
+    def free_tabs(self, window):
+        """Tabs a regroup may move: not pinned, not in another plugin's kept stack (the agent's)."""
+        catids = {c['id'] for c in CATS}
+        out = []
+        for t in self.tabs(window):
+            st = self.stacks.get(sid(t))
+            if not t.isPinned() and not (st and st['keep'] and sid(t) not in catids):
+                out.append(t)
+        return out
+
+    def tag_stack(self, window, cat, ms):
+        """Put these tabs in the category's stack (its id is the stack's), at the bar's end."""
+        key = cat['id']
+        if key not in self.stacks:
+            self.register(key, cat['name'], cat['color'], keep=True)
+        self.move_tabs(window, ms, None)
+        for t in ms:
+            self.join(t, key)
+        self.stacks[key]['open'] = True
+        self.save(key)
+
+    def group_tag(self, window, key):
+        """One tag, chosen in the menu: every free tab it matches joins its stack."""
+        cat = self.cat_by_id(key)
+        if not cat:
+            return
+        ms = [t for t in self.free_tabs(window)
+              if any(rules.matches(p, self.tab_url(t)) for p in cat['patterns'])]
+        if ms:
+            self.tag_stack(window, cat, ms)
+            self.apply(window)
+
+    def save_stack_tag(self, window, key, name, color, cat=None):
+        """The bridge: a stack becomes a tag under its own id, so it outlives its tabs.
+        Its scope is the stack's own: the common scope covering every tab, else each tab's
+        page. Picking an existing tag moves the stack's tabs into it instead."""
+        pats = rules.stack_patterns([self.tab_url(t) for t in self.members(window, key)])
+        if cat is None:
+            cat = {'id': key, 'name': name, 'color': color, 'patterns': []}
+            CATS.append(cat)
+            self.set_attr(key, name=name, color=color, keep=True)  # name/colour now; a tag stack stays with one tab
+        for p in pats:
+            if p not in cat['patterns']:
+                cat['patterns'].append(p)
+        self.save_cats()
+        if cat['id'] != key:
+            self.tag_stack(window, cat, self.members(window, key))
+            self.apply(window)
+
+    def stack_all(self, window):
+        """Every free tab: its winning tag's stack first (category order), then the rest by site."""
+        tabs = self.free_tabs(window)
+        for t in tabs:  # a clean rebuild: the old stacks go
+            if sid(t):
+                self.leave(t)
+        urls = {t: self.tab_url(t) for t in tabs}
+        counts = Counter(c['id'] for t in tabs for c in rules.tab_cats(urls[t], CATS))
+        placed, loose = defaultdict(list), []
+        for t in tabs:
+            c = rules.best_cat(urls[t], CATS, counts)
+            if c:
+                placed[c['id']].append(t)
+            else:
+                loose.append(t)
+        for c in CATS:
+            if placed[c['id']]:
+                self.tag_stack(window, c, placed[c['id']])
+        sites = defaultdict(list)
+        for t in loose:
+            if t.url().host():
+                sites[t.url().host()].append(t)
+        for host, ms in sites.items():
+            if len(ms) >= 2:
+                key = self.new_stack(host, 'site')
+                self.move_tabs(window, ms, None)
+                for t in ms:
+                    self.join(t, key)
+                self.stacks[key]['open'] = True
+                self.save(key)
+        self.apply(window)
+
+    def tag_dialog(self, window, tab, cat=None):
+        d = TagDialog(self, window, tab, cat)
+        d.finished.connect(d.deleteLater)
+        d.exec()
+
+    def stack_to_tag(self, window, key):
+        ms = self.members(window, key)
+        if not ms:
+            return
+        front = self.stacks[key]['front']
+        d = TagDialog(self, window, front if alive(front) else ms[0], stack=key)
+        d.finished.connect(d.deleteLater)
+        d.exec()
+
+    def tag_toggled(self, window, tab, cat, on):
+        """A tag ticked in the menu: add a pattern (the dialog asks which part of the URL);
+        unticked: drop the patterns that match this tab."""
+        if not on:
+            self.tag_dialog(window, tab, cat)
+            return
+        url = self.tab_url(tab)
+        hit = [p for p in cat['patterns'] if rules.matches(p, url)]
+        others = sum(1 for t in self.tabs(window)
+                     if t is not tab and any(rules.matches(p, self.tab_url(t)) for p in hit))
+        msg = 'Remove the tag "%s" from this tab?' % cat['name']
+        if others:
+            msg += '\n%d other open tabs match the same pattern and lose the tag too.' % others
+        if QMessageBox.question(window, 'Remove tag', msg) == QMessageBox.Yes:
+            cat['patterns'] = [p for p in cat['patterns'] if p not in hit]
+            self.save_cats()
+
+    def cat_new(self, parent):
+        d = CatDialog(parent)
+        d.finished.connect(d.deleteLater)
+        if d.exec() == QDialog.Accepted:
+            CATS.append({'id': uuid.uuid4().hex[:8], 'name': d.name.text().strip(),
+                         'color': d.sw.color, 'patterns': []})
+            self.save_cats()
+
+    def cat_edit(self, parent, cat):
+        d = CatDialog(parent, cat)
+        d.finished.connect(d.deleteLater)
+        if d.exec() == QDialog.Accepted:
+            cat['name'], cat['color'] = d.name.text().strip(), d.sw.color
+            if cat['id'] in self.stacks:
+                self.set_attr(cat['id'], name=cat['name'], color=cat['color'])
+            self.save_cats()
+
+    def cat_patterns(self, parent, cat):
+        d = PatternsDialog(parent, cat)
+        d.finished.connect(d.deleteLater)
+        d.exec()
+
+    def cat_delete(self, parent, cat):
+        if QMessageBox.question(parent, 'Delete tag',
+                                'Delete the tag "%s"? Its tabs stay open.' % cat['name']) != QMessageBox.Yes:
+            return
+        for window in self.windows:
+            if cat['id'] in self.groups(window):
+                self.ungroup(window, cat['id'])
+        CATS.remove(cat)
+        self.save_cats()
+
+    def cats_refresh(self):
+        self.cats_list.clear()
+        self.cats_list.addItems(c['name'] for c in CATS)
+
+    def cat_pick(self, parent, fn):
+        i = self.cats_list.currentRow()
+        if 0 <= i < len(CATS):
+            fn(parent, CATS[i])
+            self.cats_refresh()
+
+    def cat_move(self, step):
+        i = self.cats_list.currentRow()
+        j = i + step
+        if 0 <= i < len(CATS) and 0 <= j < len(CATS):
+            CATS[i], CATS[j] = CATS[j], CATS[i]
+            self.save_cats()
+            self.cats_refresh()
+            self.cats_list.setCurrentRow(j)
 
     def edit(self, window, key):
         w = self.windows.get(window)
@@ -658,6 +1113,8 @@ class TabStack(Falkon.PluginInterface, QtCore.QObject):
             nxt = tab_at(tw, cur.tabIndex() + 1)
             if nxt and not nxt.isPinned() and (not key or sid(nxt) != key):
                 self.stack_with(window, self.block(window, nxt), cur)
+        elif name == 'stack-all':
+            self.stack_all(window)
 
     def select(self, window, tab, range_=False):
         """Ctrl+click: one tab in or out of the selection. Shift+click: every tab you can see from
@@ -725,8 +1182,34 @@ class TabStack(Falkon.PluginInterface, QtCore.QObject):
         sel = [t for t in self.windows[window]['selected'] if alive(t)]
         if len(sel) >= 2 and tab in sel:
             menu.addAction('Stack the %d selected tabs' % len(sel), lambda: self.stack_selected(window))
+            menu.addAction('Copy %d URLs' % len(sel), lambda: self.copy_urls(sel))
+        elif st:
+            ms = self.members(window, key)
+            menu.addAction('Copy stack URLs (%d)' % len(ms), lambda: self.copy_urls(ms))
+        else:
+            menu.addAction('Copy URL', lambda: self.copy_urls([tab]))
+        url = self.tab_url(tab)
+        for c in rules.tab_cats(url, CATS):
+            n = sum(1 for t in self.free_tabs(window)
+                    if any(rules.matches(p, self.tab_url(t)) for p in c['patterns']))
+            menu.addAction('Group "%s" tabs (%d)' % (c['name'], n), lambda c=c: self.group_tag(window, c['id']))
+        sub = QMenu('Tags', menu)
+        for c in CATS:
+            on = any(rules.matches(p, url) for p in c['patterns'])
+            a = sub.addAction(c['name'])
+            a.setCheckable(True)
+            a.setChecked(on)
+            a.triggered.connect(lambda checked=False, c=c, on=on: self.tag_toggled(window, tab, c, on))
+        if CATS:
+            sub.addSeparator()
+        sub.addAction('New tag…', lambda: self.tag_dialog(window, tab))
+        sub.addAction('Manage tags…', lambda: self.showSettings(window))
+        menu.addMenu(sub)
+        menu.addAction('Stack all tabs (tags, then sites)', lambda: self.stack_all(window))
         if st:
             menu.addAction('Edit stack…', lambda: self.edit(window, key))
+            if key not in {c['id'] for c in CATS}:
+                menu.addAction('Save stack as tag…', lambda: self.stack_to_tag(window, key))
             menu.addAction('Fold stack' if st['open'] else 'Open stack', lambda: self.toggle(window, key))
             if st['open']:
                 menu.addAction('Take out of stack', lambda: (self.move_tabs(window, [tab], self.after(window, key)),
@@ -774,6 +1257,8 @@ class TabStack(Falkon.PluginInterface, QtCore.QObject):
         p.setFont(self.font)
         off = window.tabWidget().pinnedTabsCount()
         rect = lambda t: helper.tabRect(t.tabIndex() - off)
+        target = w['target']
+        active_key = sid(target) if alive(target) else None
         hits = {}
         for key, ms in w['groups'].items():
             ms = [t for t in ms if alive(t)]
@@ -781,12 +1266,13 @@ class TabStack(Falkon.PluginInterface, QtCore.QObject):
             if key not in self.stacks or not rects:
                 continue
             c = self.color(window, key)
+            active = key == active_key  # the stack you are on: brighter, thicker — unmistakable
             box = functools.reduce(QRect.united, rects)
             path = rounded(QRectF(box).adjusted(1, 2, -1, -1), 6)
             fill = QColor(c)
-            fill.setAlphaF(0.10)
+            fill.setAlphaF(0.32 if active else 0.10)
             p.fillPath(path, fill)
-            p.setPen(QPen(c, 1.6))
+            p.setPen(QPen(c, 3.0 if active else 1.6))
             p.drawPath(path)
             # a small arrow at the stack's right end: ◂ folds it, ▸ fans it out (as Vivaldi's)
             opened = self.stacks[key]['open']
@@ -804,10 +1290,12 @@ class TabStack(Falkon.PluginInterface, QtCore.QObject):
                 p.fillPath(rounded(pill, 4), c)
                 p.drawText(pill, Qt.AlignCenter, label)
                 hits[key] = handle.united(pill)
+                icon = w['icons'].get(key)  # the borrowed favicon, in the slot Falkon leaves empty
+                if icon is not None and not icon.isNull():
+                    p.drawPixmap(QRect(last.left() + 6, last.center().y() - 8, 16, 16), icon.pixmap(16, 16))
                 self.draw_label(p, helper, last, pill.left() - 6, w['labels'].get(key, ''))
                 p.setFont(self.font)
         w['hits'] = hits
-        target = w['target']
         if alive(target) and target.browserWindow() is window:
             hl = window.palette().highlight().color()
             path = rounded(QRectF(rect(target)).adjusted(1, 2, -1, -1), 6)
@@ -1075,10 +1563,31 @@ class TabStack(Falkon.PluginInterface, QtCore.QObject):
         form = QFormLayout(d)
         boxes = {}
         for key, label in (('autoopen', 'Open a stack by itself when one of its tabs is active'),
+                           ('autofold', 'Fold the other stacks when you switch tabs (more room for the active one)'),
                            ('closebuttons', 'Close buttons on tabs (else middle click, or x in Vim)')):
             boxes[key] = QCheckBox(label)
             boxes[key].setChecked(bool(CONF[key]))
             form.addRow('', boxes[key])
+        width = QSpinBox()
+        width.setRange(100, 300)
+        width.setSuffix(' px')
+        width.setValue(CONF['tabwidth'])
+        form.addRow('Tab width when the bar is crowded (names need ~180)', width)
+        # tags: they live here even with no tab open; every change applies at once
+        self.cats_list = QListWidget()
+        self.cats_refresh()
+        form.addRow('Tags', self.cats_list)
+        row = QHBoxLayout()
+        for label, fn in (('New…', lambda: self.cat_new(d)),
+                          ('Edit…', lambda: self.cat_pick(d, self.cat_edit)),
+                          ('Patterns…', lambda: self.cat_pick(d, self.cat_patterns)),
+                          ('Up', lambda: self.cat_move(-1)),
+                          ('Down', lambda: self.cat_move(1)),
+                          ('Delete…', lambda: self.cat_pick(d, self.cat_delete))):
+            b = QPushButton(label)
+            b.clicked.connect(lambda _=False, fn=fn: fn())
+            row.addWidget(b)
+        form.addRow('', row)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.accepted.connect(d.accept)
         buttons.rejected.connect(d.reject)
@@ -1087,8 +1596,10 @@ class TabStack(Falkon.PluginInterface, QtCore.QObject):
             return
         for k, b in boxes.items():
             CONF[k] = int(b.isChecked())
+        CONF['tabwidth'] = width.value()
         for k, v in CONF.items():
             self.settings.setValue('TabStack/' + k, v)
+        self.set_tab_width()
         for window, w in self.windows.items():
             self.close_buttons(w, CONF['closebuttons'])
             self.later(window)
