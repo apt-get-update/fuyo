@@ -18,7 +18,7 @@ Page {
         property var values: [] // [[value, text]]
         // A tap on it with its list open closes the list (Silica's opens it again), as the
         // site settings' choices.
-        MouseArea { anchors.fill: parent; enabled: choice._menuOpen; onClicked: choice.menu.close() }
+        MouseArea { anchors.fill: parent; enabled: (choice.menu as ContextMenu).active; onClicked: choice.menu.close() }
         currentIndex: values.findIndex(function (v) { return v[0] === page.s[key] })
         menu: ContextMenu {
             Repeater {
@@ -230,7 +230,7 @@ Page {
                     id: when
                     icon.source: "image://theme/icon-m-time"
                     label: qsTr("Since")
-                    MouseArea { anchors.fill: parent; enabled: when._menuOpen; onClicked: when.menu.close() }
+                    MouseArea { anchors.fill: parent; enabled: (when.menu as ContextMenu).active; onClicked: when.menu.close() }
                     menu: ContextMenu {
                         MenuItem { text: qsTr("Last hour") }
                         MenuItem { text: qsTr("Today") }

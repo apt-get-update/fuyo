@@ -119,6 +119,7 @@ WebEngineView {
     onLoadingChanged: function (r) {
         if (r.status === WebEngineView.LoadFailedStatus) _fresh = false
         if (r.status !== WebEngineView.LoadSucceededStatus) return
+        if (shown) scrolled(-1e6) // a new page starts at its top: the bar shows (a short page never scrolls)
         store.visit(url.toString(), title) // qmllint disable unqualified
         // A saved login for this site: Falkon's AutoFill fills the form.
         var fill = store.fillScript(url.toString()) // qmllint disable unqualified
@@ -223,10 +224,7 @@ WebEngineView {
         request.accepted = true
         pickColor(request)
     }
-    onFullScreenRequested: function (request) {
-        request.accept()
-        app.browser.fullScreen = request.toggleOn
-    }
+    onFullScreenRequested: function (request) { request.accept() } // isFullScreen follows (BrowserPage)
     // A renderer gone (out of memory, a crash): the page loads again when it is on screen;
     // a second loss within a minute stays, with a notice (no reload loop).
     property bool _dead

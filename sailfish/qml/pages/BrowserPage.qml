@@ -10,7 +10,8 @@ import "../components"
 Page {
     id: page
 
-    property bool fullScreen
+    // The shown tab's own state: a full-screen video in a tab closed or left does not keep the bar away.
+    readonly property bool fullScreen: page.web !== null && page.web.isFullScreen
     property bool barShown: true
     readonly property var web: views.count > app.current ? views.itemAt(app.current) : null
     readonly property bool empty: !app.tab || app.tab.url === ""
@@ -499,7 +500,8 @@ Page {
     property bool finding
     property string findCount
     onFindingChanged: if (!finding && web) { web.findText(""); findCount = "" }
-    Connections { target: app; function onCurrentChanged() { page.finding = false } }
+    // Another tab: the bar shows (that tab may not scroll, so no scroll up would bring it back).
+    Connections { target: app; function onCurrentChanged() { page.finding = false; page.barShown = true } }
     Item {
         id: findBar
         width: parent.width
