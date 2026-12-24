@@ -58,7 +58,15 @@ image:docs/shots/sailfish-tabs.png[Tabs as the home screen's covers,300] image:d
 | 🎨 Colour | Each site tints its window
 |===
 
-Turn on developer mode (Settings → Developer tools, it sets the root password), then in the Terminal app:
+With https://github.com/JuhaniLehtimaeki/Harpoon[Harpoon]: pull down, *Add app*, *Scan QR code*, point the camera at this code, install. Harpoon then keeps Fuyō up to date.
+
+image::docs/add-to-harpoon.png[Add to Harpoon,200]
+
+Or type `https://github.com/apt-get-update/fuyo` in *Add app*.
+
+First turn on Chum testing (Qt 6 is only there): in the Chum app's Settings, switch to Testing. No Chum yet? Get it at https://chumrpm.netlify.app[chumrpm.netlify.app].
+
+By hand: turn on developer mode (Settings → Developer tools, it sets the root password), then in the Terminal app:
 
 [source,sh]
 ----
@@ -67,7 +75,7 @@ devel-su sh -c "$(curl -fsSL https://raw.githubusercontent.com/apt-get-update/fu
 
 It installs Qt 6 and QtWebEngine (from Chum), Fuyō's own WebEngine core for the camera and video, https://github.com/apt-get-update/shipwright-open[our fork of Keel] and Fuyō. Read the https://github.com/apt-get-update/fuyo/blob/master/sailfish/install.sh[script] first if you like.
 
-The Chum testing repo stays on afterwards: Qt 6 is only there. To remove Fuyō: `devel-su pkcon remove fuyo fuyo-webengine`.
+The Chum testing repo stays on afterwards: Qt 6 is only there. To remove Fuyō: `devel-su pkcon remove fuyo fuyo-webengine` (Harpoon's own uninstall stops on the Keel parts other apps share).
 
 To build it yourself:
 
