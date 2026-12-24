@@ -4,10 +4,11 @@
 PHONE ?= jolla
 SAILFISH = sailfish/build.sh
 
-.PHONY: help docs test check secrets bench phone phone-install phone-dev phone-dials store clean
+.PHONY: help docs test test-qml check secrets bench phone phone-install phone-dev phone-dials store clean
 
 help:
-	@echo "make test            the C++ tests and fuzzing with ASan/UBSan, and the tab stacks tag rules"
+	@echo "make test            the C++ tests and fuzzing with ASan/UBSan, the tab stacks tag rules, and make test-qml"
+	@echo "make test-qml        the QML host tests on a host Keel build (KEEL_QML=<build>/qml; offscreen, then OpenGL under Xvfb)"
 	@echo "make check           all of src/ with strict warnings and GCC's static analyzer (sailfish/tests/check.sh), then make secrets"
 	@echo "make secrets         gitleaks: the git history, the changes and the new files (.gitleaksignore)"
 	@echo "make bench           the AdBlock benchmark, with its time budgets (sailfish/tests/run.sh bench)"
@@ -22,6 +23,10 @@ help:
 test:
 	sailfish/tests/run.sh
 	python3 -m unittest discover -s plugins/tabstack -p 'test_*.py'
+	sailfish/tests/qml.sh
+
+test-qml:
+	sailfish/tests/qml.sh
 
 # The README's Harpoon QR code (PNG: a forced dark theme inverts SVG boxes).
 docs:
