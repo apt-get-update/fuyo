@@ -42,7 +42,7 @@ Page {
                 text: qsTr("Export to Downloads")
                 onClicked: {
                     var path = store.exportBookmarks()
-                    Notices.show(path !== "" ? qsTr("Saved as %1").arg(path.replace(/^.*\//, "")) : qsTr("The bookmarks could not be saved"))
+                    app.notice(path !== "" ? qsTr("Saved as %1").arg(path.replace(/^.*\//, "")) : qsTr("The bookmarks could not be saved"), true)
                 }
             }
             MenuItem {
@@ -52,7 +52,7 @@ Page {
                     var picker = pageStack.push(Qt.createQmlObject("import QtQuick; import Sailfish.Pickers 1.0; Component { FilePickerPage { nameFilters: ['*.html', '*.htm'] } }", page))
                     picker.selectedContentPropertiesChanged.connect(function () {
                         var path = picker.selectedContentProperties.filePath
-                        Notices.show(store.importBookmarks(path) ? qsTr("Imported into Unsorted bookmarks") : qsTr("No bookmarks found in this file"))
+                        app.notice(store.importBookmarks(path) ? qsTr("Imported into Unsorted bookmarks") : qsTr("No bookmarks found in this file"), true)
                     })
                 }
             }

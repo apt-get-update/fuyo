@@ -81,6 +81,7 @@ Page {
                 onCertificate: function (e) { page.askCertificate(e) }
                 onPick: function (r) { page.pickFiles(r) }
                 onPickColor: function (r) { page.pickColor(r) }
+                onSelected: function (commands) { if (shown && commands) selection.open(this, commands) }
                 onFound: function (active, count) { if (index === app.current) page.findCount = count > 0 ? active + "/" + count : "0" }
             }
         }
@@ -101,12 +102,22 @@ Page {
             }
             VerticalScrollDecorator {}
         }
+
+        // Text chosen: a touch on the page (seen, never taken) puts its bar away, as the engine
+        // does its own; it asks for it again when the finger leaves and the text is still chosen.
+        Item {
+            anchors.fill: parent
+            z: 2
+            visible: selection.opened
+            PointHandler { onActiveChanged: if (active) selection.close() }
+        }
     }
 
     // The bar, after the Sailfish Browser's, on glass tinted with the site's colour (through
     // the palette): tabs (their count; the icon turns as one opens or closes) · back (folds away
-    // with nothing to go back to) · the padlock (red on plain http; the connection) · the address
-    // (a long press copies it) · stop (while loading, else folded) · menu.
+    // with nowhere to go; stays, dimmed, while forward shows: else the padlock would slide under the
+    // finger that went back) · the padlock (red on plain http; the connection) · the address (a long
+    // press copies it) · stop (while loading, else folded) · forward (folds as back) · menu.
     Item {
         id: bar
 
@@ -123,9 +134,9 @@ Page {
 
         // The button under the finger, lit while pressed (as Jolla's IconButton).
         Rectangle {
-            visible: tap.pressed && !tap.swiping && tap.hit !== null
-            x: tap.hit ? buttons.x + tap.hit.x : 0
-            width: tap.hit ? tap.hit.width : 0
+            visible: tap.lit !== null
+            x: tap.lit ? buttons.x + tap.lit.x : 0
+            width: tap.lit ? tap.lit.width : 0
             height: parent.height
             color: Theme.rgba(page.palette.highlightBackgroundColor, Theme.highlightBackgroundOpacity)
         }
@@ -141,6 +152,8 @@ Page {
         // In landscape, clear of the camera's notch (as Ryūgin's bar).
         Row {
             id: buttons
+            // Back, forward and stop: as wide as Jolla's, so the address keeps its room.
+            readonly property real middle: Theme.iconSizeMedium + 2 * (page.isLandscape ? Theme.paddingMedium : Theme.paddingSmall)
             anchors {
                 fill: parent
                 leftMargin: page.orientation === Orientation.Landscape ? Screen.topCutout.height : 0
@@ -167,6 +180,7 @@ Page {
                 property int count: app.tabs.count
                 property int _was: app.tabs.count
                 onCountChanged: {
+                    page.barShown = true // a tab opened behind: its only sign is here
                     turn.from = 0
                     turn.to = tabsButton.count > tabsButton._was ? 360 : -360
                     tabsButton._was = tabsButton.count
@@ -175,13 +189,18 @@ Page {
             }
             Item {
                 id: back
-                readonly property bool active: !!page.web && !page.empty && page.web.canGoBack
-                width: active ? Theme.itemSizeMedium : 0; height: parent.height
+                readonly property bool active: !!page.web && !page.empty && (page.web.canGoBack || page.web.canGoForward)
+                width: active ? buttons.middle : 0; height: parent.height
                 opacity: active ? 1 : 0
                 clip: true
                 Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.InOutQuad } }
                 Behavior on opacity { FadeAnimation {} }
-                Icon { anchors.centerIn: parent; source: "image://theme/icon-m-back"; color: bar.ink }
+                Icon {
+                    anchors.centerIn: parent
+                    source: "image://theme/icon-m-back"
+                    color: bar.ink
+                    opacity: page.web && page.web.canGoBack ? 1 : Theme.opacityLow
+                }
             }
             Item {
                 id: padlock
@@ -196,7 +215,7 @@ Page {
             }
             Item {
                 id: address
-                width: buttons.width - tabsButton.width - back.width - padlock.width - stop.width - menuButton.width
+                width: buttons.width - tabsButton.width - back.width - forward.width - padlock.width - stop.width - menuButton.width
                 height: parent.height
                 Label {
                     anchors { fill: parent; leftMargin: bar.url === "" ? Theme.paddingMedium : Theme.paddingSmall }
@@ -212,12 +231,22 @@ Page {
             Item {
                 id: stop
                 readonly property bool active: !!page.web && !page.empty && page.web.loading
-                width: active ? Theme.itemSizeMedium : 0; height: parent.height
+                width: active ? buttons.middle : 0; height: parent.height
                 opacity: active ? 1 : 0
                 clip: true
                 Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.InOutQuad } }
                 Behavior on opacity { FadeAnimation {} }
                 Icon { anchors.centerIn: parent; source: "image://theme/icon-m-reset"; color: bar.ink }
+            }
+            Item {
+                id: forward
+                readonly property bool active: !!page.web && !page.empty && page.web.canGoForward
+                width: active ? buttons.middle : 0; height: parent.height
+                opacity: active ? 1 : 0
+                clip: true
+                Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.InOutQuad } }
+                Behavior on opacity { FadeAnimation {} }
+                Icon { anchors.centerIn: parent; source: "image://theme/icon-m-forward"; color: bar.ink }
             }
             Item {
                 id: menuButton
@@ -227,34 +256,43 @@ Page {
         }
 
         // One area over the bar: a tap goes to the button under the finger, a swipe along it
-        // goes back (to the right) or forward (to the left).
+        // goes back (to the right) or forward (to the left), its button lit once it would; slid
+        // up off the bar, neither.
         MouseArea {
             id: tap
             anchors.fill: parent
             property real x0
             property bool swiping
             property bool held
+            property bool off // the finger is above the bar
+            property int way  // the swipe's: 1 back, -1 forward
             property Item hit: null
+            readonly property Item lit: !pressed || off ? null : swiping ? (way > 0 ? back : way < 0 ? forward : null) : hit
             onPressed: function (m) {
-                x0 = m.x; swiping = false; held = false
+                x0 = m.x; swiping = false; held = false; off = false; way = 0
                 hit = buttons.childAt(m.x - buttons.x, m.y)
+                if (hit === back && !page.web.canGoBack) hit = null
             }
-            onPositionChanged: function (m) { if (Math.abs(m.x - x0) > Theme.startDragDistance) swiping = true }
-            onPressAndHold: if (hit === address && bar.url !== "" && !swiping) {
+            onPositionChanged: function (m) {
+                var dx = m.x - x0
+                if (Math.abs(dx) > Theme.startDragDistance) swiping = true
+                off = m.y < -Theme.paddingLarge
+                way = dx > width / 5 && page.web && page.web.canGoBack ? 1
+                    : dx < -width / 5 && page.web && page.web.canGoForward ? -1 : 0
+            }
+            onPressAndHold: if (hit === address && bar.url !== "" && !swiping && !off) {
                 held = true
                 Clipboard.text = bar.url
-                Notices.show(qsTr("Address copied"))
+                app.notice(qsTr("Address copied"))
             }
-            onReleased: function (m) {
-                var dx = m.x - x0
-                if (Math.abs(dx) > width / 5) {
-                    if (dx > 0 && page.web && page.web.canGoBack) page.web.goBack()
-                    else if (dx < 0 && page.web && page.web.canGoForward) page.web.goForward()
-                    return
-                }
-                if (held || swiping) return
+            onReleased: {
+                if (off) return
+                if (way > 0) page.web.goBack()
+                else if (way < 0) page.web.goForward()
+                if (way !== 0 || held || swiping) return
                 if (hit === tabsButton) page.showTabs()
                 else if (hit === back) page.web.goBack()
+                else if (hit === forward) page.web.goForward()
                 else if (hit === padlock) page.siteInfo()
                 else if (hit === address) page.openAddress(false)
                 else if (hit === stop) page.web.stop()
@@ -284,8 +322,8 @@ Page {
             { icon: u !== "" && store.hasDial(u) ? "image://theme/icon-m-remove" : "image://theme/icon-m-add-to-grid", // qmllint disable unqualified
               text: u !== "" && store.hasDial(u) ? qsTr("Remove from Speed Dial") : qsTr("Add to Speed Dial"), // qmllint disable unqualified
               action: function () {
-                  if (store.hasDial(u)) { store.removeDial(u); Notices.show(qsTr("Removed from Speed Dial")) } // qmllint disable unqualified
-                  else { store.addDial(u, t); w.keepIcon(); Notices.show(qsTr("Added to Speed Dial")) } // qmllint disable unqualified
+                  if (store.hasDial(u)) { store.removeDial(u); app.notice(qsTr("Removed from Speed Dial")) } // qmllint disable unqualified
+                  else { store.addDial(u, t); w.keepIcon(); app.notice(qsTr("Added to Speed Dial")) } // qmllint disable unqualified
               } },
             // This site's desktop pages: a switch, its light at the end, as Jolla's browser menu.
             { icon: "image://theme/icon-m-computer", text: qsTr("Desktop site"), checked: desktop, action: function () {
@@ -296,26 +334,26 @@ Page {
               buttons: [{ icon: "image://theme/icon-m-remove", enabled: zoom > zooms[0], action: function () { step(false) } },
                         { icon: "image://theme/icon-m-add", enabled: zoom < zooms[zooms.length - 1], action: function () { step(true) } }] }
         ]
-        sheet.open("", pageRows.concat([
-            { icon: "image://theme/icon-m-favorite", text: qsTr("Bookmarks"), gap: u !== "", action: function () { pageStack.push(Qt.resolvedUrl("BookmarksPage.qml")) } },
-            { icon: "image://theme/icon-m-history", text: qsTr("History"), action: function () { pageStack.push(Qt.resolvedUrl("HistoryPage.qml")) } },
-            { icon: "image://theme/icon-m-setting", text: qsTr("Settings"), action: function () { pageStack.push(Qt.resolvedUrl("SettingsPage.qml")) } }
-        ]).concat(w && u !== "" ? w.searchLinks.filter(function (l) {
+        // The page's own search engines first: last, they pushed the other rows up.
+        var engines = u === "" ? [] : w.searchLinks.filter(function (l) {
             return !store.engines.some(function (e) { return e.name === l.title }) // qmllint disable unqualified
         }).map(function (l) {
             return { icon: "image://theme/icon-m-search", text: qsTr("Add search engine %1").arg(l.title || host), action: function () { store.addEngineFrom(l.url) } } // qmllint disable unqualified
-        }) : []), u === "" ? [] : [
+        })
+        sheet.open("", engines.concat(pageRows, [
+            { icon: "image://theme/icon-m-favorite", text: qsTr("Bookmarks"), gap: u !== "", action: function () { pageStack.push(Qt.resolvedUrl("BookmarksPage.qml")) } },
+            { icon: "image://theme/icon-m-history", text: qsTr("History"), action: function () { pageStack.push(Qt.resolvedUrl("HistoryPage.qml")) } },
+            { icon: "image://theme/icon-m-setting", text: qsTr("Settings"), action: function () { pageStack.push(Qt.resolvedUrl("SettingsPage.qml")) } }
+        ]), u === "" ? [] : [
             { icon: w && w.loading ? "image://theme/icon-m-reset" : "image://theme/icon-m-refresh",
               action: function () { if (w.loading) w.stop(); else w.reload() } },
-            { icon: "image://theme/icon-m-forward", enabled: !!w && w.canGoForward, action: function () { w.goForward() } },
             { icon: marked ? "image://theme/icon-m-favorite-selected" : "image://theme/icon-m-favorite", highlighted: marked,
               action: function () {
                   store.toggleBookmark(u, t) // qmllint disable unqualified
-                  Notices.show(marked ? qsTr("Bookmark removed") : qsTr("Bookmarked"))
+                  app.notice(marked ? qsTr("Bookmark removed") : qsTr("Bookmarked"))
               } },
-            { icon: "image://theme/icon-m-share", action: function () { page.share(u, t) } },
-            { icon: "image://theme/icon-m-tab-new", action: function () { app.newTab() } }
-        ])
+            { icon: "image://theme/icon-m-share", action: function () { page.share(u, t) } }
+        ], { keep: !!zoomNow })
     }
 
     // The padlock: the connection, as Falkon's site info (SiteInfoWidget): the host, encrypted or
@@ -338,12 +376,12 @@ Page {
         var rows = []
         if (link !== "") {
             rows.push({ icon: "image://theme/icon-m-tab-new", text: qsTr("Open in new tab"), action: function () { app.openTab(link, true) } })
-            rows.push({ icon: "image://theme/icon-m-clipboard", text: qsTr("Copy link"), action: function () { Clipboard.text = link; Notices.show(qsTr("Link copied")) } })
+            rows.push({ icon: "image://theme/icon-m-clipboard", text: qsTr("Copy link"), action: function () { Clipboard.text = link; app.notice(qsTr("Link copied")) } })
             rows.push({ icon: "image://theme/icon-m-share", text: qsTr("Share link"), action: function () { page.share(link, r.linkText) } })
         }
         if (media !== "" && r.mediaType === ContextMenuRequest.MediaTypeImage) {
             rows.push({ icon: "image://theme/icon-m-tab-new", text: qsTr("Open image in new tab"), action: function () { app.openTab(media, true) } })
-            rows.push({ icon: "image://theme/icon-m-clipboard", text: qsTr("Copy image address"), action: function () { Clipboard.text = media; Notices.show(qsTr("Address copied")) } })
+            rows.push({ icon: "image://theme/icon-m-clipboard", text: qsTr("Copy image address"), action: function () { Clipboard.text = media; app.notice(qsTr("Address copied")) } })
             rows.push({ icon: "image://theme/icon-m-device-download", text: qsTr("Save image"), action: function () { store.askNextDownload(); page.web.triggerWebAction(WebEngineView.DownloadImageToDisk) } }) // qmllint disable unqualified
         }
         sheet.open(link || media, rows)
@@ -386,7 +424,7 @@ Page {
     function askCertificate(e) {
         var host = e.url.toString().replace(/^\w+:\/\//, "").replace(/[\/:?#].*$/, "")
         var no = function () { e.rejectCertificate() }
-        if (!e.overridable) { no(); Notices.show(qsTr("%1: %2").arg(host).arg(e.description)); return }
+        if (!e.overridable) { no(); app.notice(qsTr("%1: %2").arg(host).arg(e.description), true); return }
         ask(qsTr("%1 is not safe: %2").arg(host).arg(e.description), [
             { text: qsTr("Go back"), action: no },
             { text: qsTr("Go on this time"), action: function () { e.acceptCertificate() } },
@@ -404,7 +442,24 @@ Page {
                 { text: qsTr("Cancel"), action: function () { gm.answerInstall(false) } }
             ], function () { gm.answerInstall(false) })
         }
-        function onNotice(message) { Notices.show(message) }
+        function onNotice(message) { app.notice(message, true) }
+    }
+
+    // A list in the page tapped: its options on the sheet, the one chosen in view.
+    Connections {
+        target: store // qmllint disable unqualified
+        function onSelectAsked(label, index, options) {
+            var w = page.web
+            if (!w) return
+            Qt.inputMethod.hide() // a field left for the list
+            var rows = options.map(function (o) {
+                return o.index < 0 ? { text: o.text, heading: true }
+                     : { text: o.text, wrap: true, highlighted: o.index === index, enabled: o.enabled, action: function () {
+                         w.runJavaScript("window._fuyoPick && _fuyoPick(" + Number(o.index) + ")", WebEngineScript.ApplicationWorld)
+                     } }
+            })
+            sheet.open(label, rows, [], { at: rows.findIndex(function (r) { return !!r.highlighted }) })
+        }
     }
 
     // A download, when the settings say to ask first; a search engine added from a page.
@@ -420,7 +475,7 @@ Page {
             ], answer(0))
         }
         function onEngineAdded(name) {
-            Notices.show(name !== "" ? qsTr("Search engine %1 added").arg(name) : qsTr("This site's search engine could not be read"))
+            app.notice(name !== "" ? qsTr("Search engine %1 added").arg(name) : qsTr("This site's search engine could not be read"), true)
         }
         // Where to? Sailfish's folder picker at once; no folder, no download (and no word of it).
         function onDownloadAsk(id, name, bytes) {
@@ -462,7 +517,7 @@ Page {
         } catch (e) { // Keel's pickers missing (shipwright-keel-platform-webview)
             console.warn("pickers:", e)
             r.dialogReject()
-            Notices.show(qsTr("Install Sailfish's pickers to upload files"))
+            app.notice(qsTr("Install Sailfish's pickers to upload files"), true)
         }
     }
     // A colour field: Jolla's colour picker, answered the same way.
@@ -484,15 +539,17 @@ Page {
         return o
     }
 
-    function share(u, t) {
-        shareAction.resources = [{ "type": "text/x-url", "linkTitle": t || u, "status": u }]
+    function share(u, t) { _share({ "type": "text/x-url", "linkTitle": t || u, "status": u }) }
+    function shareText(t) { _share({ "type": "text/plain", "name": t, "data": t, "status": t }) } // as Jolla's browser
+    function _share(resource) {
+        shareAction.mimeType = resource.type
+        shareAction.resources = [resource]
         app.sharing = true
         shareAction.trigger()
     }
     ShareAction {
         id: shareAction
         title: qsTr("Share")
-        mimeType: "text/x-url"
     }
 
     // Find in page: a strip of glass at the top (clear of the keyboard), as Falkon's search
@@ -501,7 +558,7 @@ Page {
     property string findCount
     onFindingChanged: if (!finding && web) { web.findText(""); findCount = "" }
     // Another tab: the bar shows (that tab may not scroll, so no scroll up would bring it back).
-    Connections { target: app; function onCurrentChanged() { page.finding = false; page.barShown = true } }
+    Connections { target: app; function onCurrentChanged() { page.finding = false; page.barShown = true; selection.close() } }
     Item {
         id: findBar
         width: parent.width
@@ -598,6 +655,12 @@ Page {
         onGo: function (text, newTab) { page.load(text, newTab) }
         onHold: function (url, name, folder) { page.dialMenu(url, name, folder) }
     }
-    Sheet { id: sheet; under: content }
+    SelectionBar {
+        id: selection
+        under: content
+        ceiling: page.notch
+        onShare: function (text) { page.shareText(text) }
+    }
+    Sheet { id: sheet; under: content; cutout: page.orientation === Orientation.LandscapeInverted ? Screen.topCutout.height : 0 }
     RemorsePopup { id: remorse }
 }

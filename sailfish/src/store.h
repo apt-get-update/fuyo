@@ -43,6 +43,19 @@ signals:
     void pageScrolled(int dy); // dy < -1e5: back at the top
 };
 
+// A list (<select>) tapped in a page: on the web channel as external.extra.select
+// (Store::autofillScripts' fourth); BrowserPage shows its options on the sheet.
+class SelectJs : public QObject
+{
+    Q_OBJECT
+public:
+    using QObject::QObject;
+    // options: [{text, index (-1: a group's name), enabled}]; index: the one chosen now.
+    Q_INVOKABLE void ask(const QString &label, int index, const QVariantList &options) { emit asked(label, index, options); }
+signals:
+    void asked(const QString &label, int index, const QVariantList &options);
+};
+
 class Store : public QObject
 {
     Q_OBJECT
@@ -215,6 +228,7 @@ signals:
     void historyFound(const QString &text, const QVariantList &rows);
     void settingsChanged();
     void pageScrolled(int dy); // ScrollJs
+    void selectAsked(const QString &label, int index, const QVariantList &options); // SelectJs
     void enginesChanged();
     void suggestions(const QString &text, const QStringList &completions);
     void engineAdded(const QString &name);

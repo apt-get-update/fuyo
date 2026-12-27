@@ -62,11 +62,11 @@ Page {
                     menu: ContextMenu {
                         MenuItem {
                             text: qsTr("Copy name")
-                            onClicked: { Clipboard.text = modelData.username; Notices.show(qsTr("Name copied")) }
+                            onClicked: { Clipboard.text = modelData.username; app.notice(qsTr("Name copied")) }
                         }
                         MenuItem {
                             text: qsTr("Copy password")
-                            onClicked: { Clipboard.text = modelData.password; Notices.show(qsTr("Password copied")) }
+                            onClicked: { Clipboard.text = modelData.password; app.notice(qsTr("Password copied")) }
                         }
                         MenuItem {
                             text: qsTr("Remove")

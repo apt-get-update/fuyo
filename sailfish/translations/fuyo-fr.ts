@@ -846,6 +846,34 @@
     </message>
 </context>
 <context>
+    <name>SelectionBar</name>
+    <message>
+        <location filename="../qml/components/SelectionBar.qml" line="67" />
+        <source>Copy</source>
+        <translation>Copier</translation>
+    </message>
+    <message>
+        <location filename="../qml/components/SelectionBar.qml" line="70" />
+        <source>Copied</source>
+        <translation>Copié</translation>
+    </message>
+    <message>
+        <location filename="../qml/components/SelectionBar.qml" line="74" />
+        <source>Paste</source>
+        <translation>Coller</translation>
+    </message>
+    <message>
+        <location filename="../qml/components/SelectionBar.qml" line="78" />
+        <source>Select all</source>
+        <translation>Tout</translation>
+    </message>
+    <message>
+        <location filename="../qml/components/SelectionBar.qml" line="80" />
+        <source>Share</source>
+        <translation>Partager</translation>
+    </message>
+</context>
+<context>
     <name>SettingsPage</name>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="89" />

@@ -7,7 +7,7 @@ import "../components"
 // the last start for a tab not shown yet; its icon for one never shown), its title on a fade of
 // its site's colour. A tap shows
 // it; a swipe to the left closes it (a round × shows as it goes); a long press and a drag moves it. Pull down: close
-// all, reopen the last closed (Falkon's ClosedTabsManager), new tab.
+// all, reopen the last closed (Falkon's ClosedTabsManager). At the foot, under the thumb: new tab.
 Page {
     id: page
 
@@ -27,7 +27,8 @@ Page {
 
     SilicaGridView {
         id: grid
-        anchors.fill: parent
+        anchors { fill: parent; bottomMargin: bar.height }
+        clip: true
         model: app.tabs
         // Portrait: 2 across; landscape: as many as let two rows of the same shape fit the height.
         cellWidth: width / (width > height ? Math.ceil(width * 1.35 * 2 / (height - Theme.paddingLarge)) : 2)
@@ -47,10 +48,6 @@ Page {
                 visible: app.closed.length > 0
                 text: qsTr("Reopen closed tab")
                 onClicked: { app.reopenTab(); pageStack.pop() }
-            }
-            MenuItem {
-                text: qsTr("New tab")
-                onClicked: app.newTab() // over this page: back returns here
             }
         }
 
@@ -204,6 +201,20 @@ Page {
 
         }
         VerticalScrollDecorator {}
+    }
+
+    Item {
+        id: bar
+        width: parent.width
+        height: Theme.itemSizeMedium
+        anchors.bottom: parent.bottom
+        Glass {} // the tabs end above it: nothing to blur
+        IconButton {
+            anchors.centerIn: parent
+            width: Theme.itemSizeMedium; height: parent.height
+            icon.source: "image://theme/icon-m-tab-new"
+            onClicked: app.newTab() // over this page: back returns here
+        }
     }
 
     RemorsePopup { id: remorse }

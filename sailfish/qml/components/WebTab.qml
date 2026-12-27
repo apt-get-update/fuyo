@@ -1,6 +1,7 @@
 import QtQuick 6.4
 import QtWebEngine
 import Sailfish.Silica 1.0
+import Fuyo 1.0
 
 // One tab's page. Shown: Active; hidden: the engine's recommendedState, Frozen at once, and
 // Discarded (the renderer goes, the page reloads when shown again) only after 5 min out of
@@ -25,6 +26,7 @@ WebEngineView {
     signal pick(var request)      // a file to upload (the native pickers, BrowserPage)
     signal pickColor(var request) // a colour field
     signal found(int active, int count) // find in page
+    signal selected(int commands) // text chosen by touch, or a field held: TouchSelectionMenuRequest's flags
     onFindTextFinished: function (result) { found(result.activeMatch, result.numberOfMatches) }
     property var searchLinks: [] // the page's own search engines (OpenSearch), [{url, title}]
 
@@ -212,6 +214,38 @@ WebEngineView {
         request.accepted = true
         if (request.linkUrl.toString() !== "" || request.mediaUrl.toString() !== "") menuFor(request)
     }
+    // Text chosen: the browser's own bar (SelectionBar) in place of the engine's small box, and
+    // Sailfish's handles. The engine does not say which handle is which: the first in the text is
+    // the start; one alone is the caret's, its point up. The engine's own hold area is 24 px: a
+    // TouchGrip as large as a finger needs passes the touch on to it.
+    onTouchSelectionMenuRequested: function (request) {
+        request.accepted = true
+        selected(request.touchSelectionCommandFlags)
+    }
+    property var _handles: []
+    touchHandleDelegate: Component {
+        Item {
+            id: handle
+            readonly property Item other: web._handles.find(function (h) { return h !== handle && h.visible }) || null
+            readonly property bool start: other !== null && (Math.abs(y - other.y) > height / 2 ? y < other.y : x < other.x)
+            Component.onCompleted: web._handles = web._handles.concat([handle])
+            Component.onDestruction: if (web) web._handles = web._handles.filter(function (h) { return h !== handle })
+            Image {
+                x: handle.other === null ? handle.width / 2 : handle.start ? handle.width - width : 0
+                width: Theme.iconSizeSmall
+                height: width
+                rotation: handle.other === null ? 45 : 0
+                transformOrigin: Item.TopLeft
+                source: "image://theme/icon-m-textselection-" + (handle.start ? "start" : "end")
+            }
+            TouchGrip { // from the handle's point outwards, never over the text chosen
+                target: handle
+                x: handle.other === null ? (handle.width - width) / 2 : handle.start ? handle.width - width : 0
+                width: Theme.itemSizeSmall
+                height: width
+            }
+        }
+    }
     onJavaScriptDialogRequested: function (request) {
         request.accepted = true
         dialog(request)
@@ -237,7 +271,7 @@ WebEngineView {
     }
     function revive() {
         _dead = false
-        if (Date.now() - _revived < 60000) { Notices.show(qsTr("This page stopped")); return }
+        if (Date.now() - _revived < 60000) { app.notice(qsTr("This page stopped"), true); return }
         _revived = Date.now()
         Qt.callLater(reload)
     }

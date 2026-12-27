@@ -223,6 +223,9 @@ Store::Store(const QString &dir, const QString &schema, QObject *parent)
     auto *scroll = new ScrollJs(this);
     connect(scroll, &ScrollJs::pageScrolled, this, &Store::pageScrolled);
     m_channel->registerObject(QStringLiteral("qz_scroll"), scroll); // external.extra.scroll
+    auto *select = new SelectJs(this);
+    connect(select, &SelectJs::asked, this, &Store::selectAsked);
+    m_channel->registerObject(QStringLiteral("qz_select"), select); // external.extra.select
     // Falkon's GreaseMonkey, in Falkon's layout (<profile>/extensions/greasemonkey/: the scripts,
     // requires/, values.ini; <profile>/extensions/extensions.ini); its values' object on the
     // channel as Falkon's extra objects (qz_<name>: the page's external.extra.greasemonkey).
@@ -1479,7 +1482,33 @@ QStringList Store::autofillScripts() const
         "   if (p === undefined) return;"
         "   sum = y <= 0 ? -1e6 : sum + y - p;"
         "   if (!timer) timer = setTimeout(send, 100); }, { capture: true, passive: true }); })()");
-    return {Scripts::setupWebChannel(), Scripts::setupFormObserver(), scroll};
+    // A list tapped: its options go to the sheet in place of Chromium's own popup, unless the page
+    // took the tap itself. top._fuyoPick(i), called by BrowserPage, chooses one as a tap would. A
+    // frame of another site has no channel (Scripts::setupWebChannel()): Chromium's popup there.
+    static const QString select = QStringLiteral(
+        "(function () { function text(s) { return String(s || '').replace(/\\s+/g, ' ').trim().slice(0, 200); }"
+        " window.addEventListener('mousedown', function (e) { var s = e.composedPath()[0];"
+        "   if (!e.isTrusted || e.button !== 0 || e.defaultPrevented || !(s instanceof HTMLSelectElement)"
+        "       || s.multiple || s.size > 1) return;"
+        "   var x = window.external && external.extra && external.extra.select;"
+        "   if (!x) return;"
+        "   e.preventDefault(); s.focus({ preventScroll: true });"
+        "   var rows = [], group = null;"
+        "   for (var i = 0; i < Math.min(s.options.length, 2000); ++i) {"
+        "     var o = s.options[i], g = o.parentElement instanceof HTMLOptGroupElement ? o.parentElement : null;"
+        "     if (o.hidden || g && g.hidden) continue;"
+        "     if (g && g !== group) rows.push({ text: text(g.label), index: -1 });"
+        "     group = g;"
+        "     rows.push({ text: text(o.label), index: i, enabled: !(o.disabled || g && g.disabled) }); }"
+        "   top._fuyoPick = function (i) { delete top._fuyoPick;"
+        "     if (i === s.selectedIndex || !s.options[i]) return;"
+        "     s.selectedIndex = i;"
+        "     ['input', 'change'].forEach(function (t) { s.dispatchEvent(new Event(t, { bubbles: true })); }); };"
+        "   var name = s.labels && s.labels[0] && s.labels[0].cloneNode(true);"
+        "   if (name) name.querySelectorAll('select').forEach(function (n) { n.remove(); });"
+        "   x.ask(text(name ? name.textContent : s.getAttribute('aria-label')), s.selectedIndex, rows);"
+        " }); })()");
+    return {Scripts::setupWebChannel(), Scripts::setupFormObserver(), scroll, select};
 }
 
 QString Store::fillScript(const QString &url)
