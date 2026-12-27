@@ -62,6 +62,12 @@ if [ -x "$QT_BIN/qmllint" ]; then
 else
     echo "qmllint: not run, no $QT_BIN/qmllint (set QT_BIN)"
 fi
+# Names the phone's Qt 6.8 refuses and a newer qmllint lets through: the file does not load there.
+old='(abstract|boolean|byte|char|double|final|float|goto|int|long|native|short|synchronized|throws|transient|volatile)'
+if grep -rnE --include='*.qml' --include='*.js' "function[^(]*\\(([^):]*, *)?$old *[,):]|(var|let|const) +$old\\b|\\b$old *=>" qml; then
+    echo "qml: a word reserved on the phone's Qt 6.8 used as a name (above)"
+    qml=1
+fi
 # The README's badge: clean, or the findings counted (red).
 n=$((others + found + $(grep -c '^Warning' $B/qmllint.log 2>/dev/null || true)))
 if [ "$n" -eq 0 ] && [ "$qml" -eq 0 ]; then
