@@ -107,6 +107,10 @@ ApplicationWindow {
         openTab(list.pop())
         closed = list
     }
+    // A word at the foot, above the bar, for 3 s; 5 s when it must be read.
+    function notice(text, mustRead) {
+        Notices.show(text, mustRead ? Notice.Long : Notice.Short, Notice.Bottom, 0, -Theme.itemSizeMedium)
+    }
     // A new tab: its page over the current one (the site, the tabs), back returns there.
     function newTab() { pageStack.push(Qt.resolvedUrl("pages/NewTabPage.qml")) }
     function closeTab(i) {
@@ -137,8 +141,8 @@ ApplicationWindow {
         _restored = true
         // Falkon's web channel and form observer in every page (passwords).
         var sources = store.autofillScripts() // qmllint disable unqualified
-        var names = ["_falkon_webchannel", "_falkon_autofill", "_fuyo_scroll"]
-        var points = [WebEngineScript.DocumentCreation, WebEngineScript.DocumentReady, WebEngineScript.DocumentReady]
+        var names = ["_falkon_webchannel", "_falkon_autofill", "_fuyo_scroll", "_fuyo_select"]
+        var points = [WebEngineScript.DocumentCreation, WebEngineScript.DocumentReady, WebEngineScript.DocumentReady, WebEngineScript.DocumentReady]
         for (let i = 0; i < sources.length; ++i) {
             let script = WebEngine.script()
             script.name = names[i]

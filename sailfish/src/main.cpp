@@ -23,6 +23,7 @@
 #include "interceptor.h"
 #include "links.h"
 #include "store.h"
+#include "touchgrip.h"
 
 int main(int argc, char **argv)
 {
@@ -97,6 +98,7 @@ int main(int argc, char **argv)
             if (!keep.contains(f))
                 QFile::remove(data + "/thumbs/" + f);
     }
+    qmlRegisterType<TouchGrip>("Fuyo", 1, 0, "TouchGrip");
     QQuickView *view = SailfishApp::createView();
 
     QQuickWebEngineProfile *profile = QQuickWebEngineProfile::defaultProfile();
