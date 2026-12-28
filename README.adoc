@@ -50,7 +50,7 @@ image:docs/shots/sailfish-tabs.png[Tabs as the home screen's covers,300] image:d
 [cols="1,4"]
 |===
 | 🦅 Falkon | Falkon inside: its AdBlock, bookmarks, history and search engines
-| 🌐 Chromium | QtWebEngine 6.8, Chromium's engine; Sailfish's own browser is Gecko
+| 🌐 Chromium | QtWebEngine 6.140 (Chromium 140), Fuyō's own build; Sailfish's own browser is Gecko
 | 📹 Camera, video | The phone's cameras in web pages, video decoded by the phone's hardware (H.264, H.265, VP9)
 | 🐒 Userscripts | Greasemonkey scripts support
 | 🛡 AdBlock | Filter lists, with element hiding
@@ -73,7 +73,7 @@ By hand: turn on developer mode (Settings → Developer tools, it sets the root 
 devel-su sh -c "$(curl -fsSL https://raw.githubusercontent.com/apt-get-update/fuyo/master/sailfish/install.sh)"
 ----
 
-It installs Qt 6 and QtWebEngine (from Chum), Fuyō's own WebEngine core for the camera and video, https://github.com/apt-get-update/shipwright-open[our fork of Keel] and Fuyō. Read the https://github.com/apt-get-update/fuyo/blob/master/sailfish/install.sh[script] first if you like.
+It installs Qt 6 (from Chum), Fuyō's own Chromium engine, https://github.com/apt-get-update/shipwright-open[our fork of Keel] and Fuyō. Read the https://github.com/apt-get-update/fuyo/blob/master/sailfish/install.sh[script] first if you like.
 
 The Chum testing repo stays on afterwards: Qt 6 is only there. To remove Fuyō: `devel-su pkcon remove fuyo fuyo-webengine` (Harpoon's own uninstall stops on the Keel parts other apps share).
 

@@ -1,0 +1,15 @@
+Fuyō: the tools that run while building (protoc, mksnapshot, torque) are made for this machine.
+6.140 configures them in a cmake of its own, started from the phone's one, and cmake leaves the
+phone's compiler in CC and CXX there. build.sh names this machine's in HOST_CC and HOST_CXX.
+
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -31,7 +31,7 @@
+     set(hostBuildDir ${CMAKE_CURRENT_BINARY_DIR}/host)
+     message(STATUS "Configuring host project in ${hostBuildDir}")
+     execute_process(
+-        COMMAND ${CMAKE_COMMAND}
++        COMMAND ${CMAKE_COMMAND} -E env "CC=$ENV{HOST_CC}" "CXX=$ENV{HOST_CXX}" ${CMAKE_COMMAND}
+             -S ${CMAKE_CURRENT_LIST_DIR}/host
+             -B ${hostBuildDir}
+             -G ${CMAKE_GENERATOR}

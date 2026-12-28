@@ -1,5 +1,8 @@
---- a/src/3rdparty/chromium/media/filters/droid_video_decoder.cc	2026-12-12 15:50:54.499427691 +0100
-+++ b/src/3rdparty/chromium/media/filters/droid_video_decoder.cc	2026-12-12 15:50:54.500845028 +0100
+Fuyō: RooTitanium's droidmedia decoder (GPL-3.0-or-later) on MediaTek: binder threads, frames taken
+from the codec's buffer queue (Qualcomm keeps the data path), and Chromium 140's names.
+
+--- a/src/3rdparty/chromium/media/filters/droid_video_decoder.cc
++++ b/src/3rdparty/chromium/media/filters/droid_video_decoder.cc
 @@ -6,6 +6,7 @@
  #include <dlfcn.h>
  #include <stdlib.h>
@@ -260,9 +263,9 @@
 +        const size_t off = static_cast<size_t>(cy / 2) * cs + cx / 2;
 +        rc = libyuv::I420Copy(
 +            src_y, ys, cb + off, cs, cr + off, cs,
-+            frame->writable_data(VideoFrame::kYPlane), frame->stride(VideoFrame::kYPlane),
-+            frame->writable_data(VideoFrame::kUPlane), frame->stride(VideoFrame::kUPlane),
-+            frame->writable_data(VideoFrame::kVPlane), frame->stride(VideoFrame::kVPlane),
++            frame->writable_data(VideoFrame::kY), frame->stride(VideoFrame::kY),
++            frame->writable_data(VideoFrame::kU), frame->stride(VideoFrame::kU),
++            frame->writable_data(VideoFrame::kV), frame->stride(VideoFrame::kV),
 +            visible.width(), visible.height());
 +      } else if (y.chroma_step == 2) {  // semi-planar: NV12 (cb, cr) or NV21 (cr, cb)
 +        const size_t off = static_cast<size_t>(cy / 2) * cs + (cx & ~1);
@@ -271,9 +274,9 @@
 +        auto convert = nv12 ? &libyuv::NV12ToI420 : &libyuv::NV21ToI420;
 +        rc = convert(
 +            src_y, ys, uv, cs,
-+            frame->writable_data(VideoFrame::kYPlane), frame->stride(VideoFrame::kYPlane),
-+            frame->writable_data(VideoFrame::kUPlane), frame->stride(VideoFrame::kUPlane),
-+            frame->writable_data(VideoFrame::kVPlane), frame->stride(VideoFrame::kVPlane),
++            frame->writable_data(VideoFrame::kY), frame->stride(VideoFrame::kY),
++            frame->writable_data(VideoFrame::kU), frame->stride(VideoFrame::kU),
++            frame->writable_data(VideoFrame::kV), frame->stride(VideoFrame::kV),
 +            visible.width(), visible.height());
 +      }
 +      if (rc != 0) {
@@ -308,8 +311,8 @@
    // Decodificato dal chip: lo dice allo storico delle prestazioni (29 nov).
    frame->metadata().power_efficient = true;
    if (output_cb_) {
---- a/src/3rdparty/chromium/media/filters/droid_video_decoder.h	2026-12-12 15:50:54.499581152 +0100
-+++ b/src/3rdparty/chromium/media/filters/droid_video_decoder.h	2026-12-12 15:50:54.500932179 +0100
+--- a/src/3rdparty/chromium/media/filters/droid_video_decoder.h
++++ b/src/3rdparty/chromium/media/filters/droid_video_decoder.h
 @@ -22,6 +22,7 @@
  #include "media/base/media_export.h"
  #include "media/base/video_decoder.h"
