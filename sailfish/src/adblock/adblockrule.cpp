@@ -160,7 +160,6 @@ AdBlockRule* AdBlockRule::copy() const
     rule->m_type = m_type;
     rule->m_options = m_options;
     rule->m_exceptions = m_exceptions;
-    rule->m_filter = m_filter;
     rule->m_matchString = m_matchString;
     rule->m_caseSensitivity = m_caseSensitivity;
     rule->m_isEnabled = m_isEnabled;
@@ -186,15 +185,9 @@ void AdBlockRule::setSubscription(AdBlockSubscription* subscription)
     m_subscription = subscription;
 }
 
-QString AdBlockRule::filter() const
-{
-    return m_filter;
-}
-
 void AdBlockRule::setFilter(const QString &filter)
 {
-    m_filter = filter;
-    parseFilter();
+    parseFilter(filter);
 }
 
 bool AdBlockRule::isRemoveRule() const
@@ -240,11 +233,6 @@ bool AdBlockRule::isDomainRestricted() const
 bool AdBlockRule::isException() const
 {
     return m_isException;
-}
-
-bool AdBlockRule::isComment() const
-{
-    return m_filter.startsWith(QL1C('!'));
 }
 
 bool AdBlockRule::isEnabled() const
@@ -450,12 +438,12 @@ bool AdBlockRule::matchType(const AdBlockNeworkRequest &request) const
     return !m_exceptions.testFlag(type);
 }
 
-void AdBlockRule::parseFilter()
+void AdBlockRule::parseFilter(const QString &filter)
 {
-    QString parsedLine = m_filter;
+    QString parsedLine = filter;
 
     // Empty rule or just comment
-    if (m_filter.trimmed().isEmpty() || m_filter.startsWith(QL1C('!'))) {
+    if (filter.trimmed().isEmpty() || filter.startsWith(QL1C('!'))) {
         // We want to differentiate rule disabled by user and rule disabled in subscription file
         // m_isInternalDisabled is also used when rule is disabled due to all options not being supported
         m_isEnabled = false;
@@ -540,7 +528,8 @@ void AdBlockRule::parseFilter()
         static const QRegularExpression procedural(QSL("^\\+js\\(|:(has-text|contains|upward|nth-ancestor|xpath|remove|remove-attr|"
                                                        "remove-class|matches-css(-before|-after)?|matches-attr|matches-prop|"
                                                        "matches-path|matches-media|min-text-length|watch-attr|others|if|if-not|-abp-[a-z-]+)\\("));
-        if (m_matchString.contains(procedural))
+        // Nor a brace: it would end the hiding rule and start one of the list's own.
+        if (m_matchString.contains(procedural) || m_matchString.contains(QL1C('{')) || m_matchString.contains(QL1C('}')))
             m_isInternalDisabled = true;
 
         // CSS rule cannot have more options -> stop parsing
@@ -681,10 +670,8 @@ void AdBlockRule::parseFilter()
 
         m_type = RegExpMatchRule;
         m_regExp = new RegExp;
-        m_regExp->regExp = QRegularExpression(parsedLine, QRegularExpression::InvertedGreedinessOption);
-        if (m_caseSensitivity == Qt::CaseInsensitive) {
-            m_regExp->regExp.setPatternOptions(m_regExp->regExp.patternOptions() | QRegularExpression::CaseInsensitiveOption);
-        }
+        m_regExp->source = parsedLine;
+        m_regExp->isFilter = false;
         // « Fuyō »: no literal pieces to look for first: a regular expression's text is not one
         // ("banner[0-9]+" is not in ".../banner12.png"), so these rules never matched.
         return;
@@ -726,11 +713,8 @@ void AdBlockRule::parseFilter()
        ) {
         m_type = RegExpMatchRule;
         m_regExp = new RegExp;
-        m_regExp->regExp = QRegularExpression(createRegExpFromFilter(parsedLine), QRegularExpression::InvertedGreedinessOption);
-        if (m_caseSensitivity == Qt::CaseInsensitive) {
-            m_regExp->regExp.setPatternOptions(m_regExp->regExp.patternOptions() | QRegularExpression::CaseInsensitiveOption);
-        }
-        m_regExp->matchers = createStringMatchers(parseRegExpFilter(parsedLine));
+        m_regExp->source = parsedLine;
+        m_regExp->pieces = parseRegExpFilter(parsedLine);
         m_regExp->domain = anchoredDomain(parsedLine);
         return;
     }
@@ -738,7 +722,7 @@ void AdBlockRule::parseFilter()
     // This rule matches all urls
     if (parsedLine.isEmpty()) {
         if (m_options == NoOption) {
-            qWarning() << "Disabling unrestricted rule that would block all requests" << m_filter;
+            qWarning() << "Disabling unrestricted rule that would block all requests" << filter;
             m_isInternalDisabled = true;
             m_type = Invalid;
             return;
@@ -895,18 +879,6 @@ QString AdBlockRule::createRegExpFromFilter(const QString &filter) const
     return parsed;
 }
 
-QList<QStringMatcher> AdBlockRule::createStringMatchers(const QStringList &filters) const
-{
-    QList<QStringMatcher> matchers;
-    matchers.reserve(filters.size());
-
-    for (const QString &filter : filters) {
-        matchers.append(QStringMatcher(filter, m_caseSensitivity));
-    }
-
-    return matchers;
-}
-
 bool AdBlockRule::stringMatch(const QString &domain, const QString &encodedUrl) const
 {
     switch (m_type) {
@@ -923,7 +895,14 @@ bool AdBlockRule::stringMatch(const QString &domain, const QString &encodedUrl) 
         if (!isMatchingRegExpStrings(encodedUrl)) {
             return false;
         }
-        return m_regExp->regExp.match(encodedUrl).hasMatch();
+        if (!m_regExp->regExp) {
+            QRegularExpression::PatternOptions options = QRegularExpression::InvertedGreedinessOption;
+            if (m_caseSensitivity == Qt::CaseInsensitive)
+                options |= QRegularExpression::CaseInsensitiveOption;
+            m_regExp->regExp = std::make_shared<QRegularExpression>(
+                m_regExp->isFilter ? createRegExpFromFilter(m_regExp->source) : m_regExp->source, options);
+        }
+        return m_regExp->regExp->match(encodedUrl).hasMatch();
 
     case MatchAllUrlsRule:
         return true;
@@ -946,9 +925,8 @@ bool AdBlockRule::isMatchingRegExpStrings(const QString &url) const
 {
     Q_ASSERT(m_regExp);
 
-    const auto matchers = m_regExp->matchers;
-    for (const QStringMatcher &matcher : matchers) {
-        if (matcher.indexIn(url) == -1)
+    for (const QString &piece : std::as_const(m_regExp->pieces)) {
+        if (!url.contains(piece, m_caseSensitivity))
             return false;
     }
 

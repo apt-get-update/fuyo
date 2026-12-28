@@ -3,6 +3,7 @@
 // The budgets are for this machine; the phone is several times slower.
 #include <QElapsedTimer>
 #include <QTest>
+#include <malloc.h>
 
 #include "adblockmatcher.h"
 #include "adblocknetworkrequest.h"
@@ -17,6 +18,7 @@ private:
     QVector<AdBlockRule*> m_rules;
     AdBlockMatcher m_matcher;
     QList<QWebEngineUrlRequestInfo> m_requests;
+    double m_bytes = 0; // held for each rule
 
     const AdBlockRule *match(const QWebEngineUrlRequestInfo &info) const
     {
@@ -27,6 +29,8 @@ private:
 private slots:
     void initTestCase()
     {
+        // One rule read as the app reads it, its text gone: what 60 000 of them hold in the end.
+        const auto held = [] { return mallinfo2().uordblks + mallinfo2().hblkhd; };
         for (int i = 0; i < 6000; ++i) {
             const QString n = QString::number(i);
             m_filters << QStringLiteral("||ads") + n + QStringLiteral(".com^")
@@ -40,9 +44,11 @@ private slots:
                       << QStringLiteral("site") + n + QStringLiteral(".com##.promo-") + n
                       << QStringLiteral("/^https?:\\/\\/[a-z]+") + n + QStringLiteral("\\.example\\/[0-9]+$/");
         }
+        const size_t before = held();
         for (const QString &f : std::as_const(m_filters))
             m_rules.append(new AdBlockRule(f));
         m_matcher.update(m_rules);
+        m_bytes = double(held() - before) / m_rules.size();
 
         // A page's requests: mostly ordinary ones, some to ad and tracker hosts.
         for (int i = 0; i < 1000; ++i) {
@@ -99,6 +105,13 @@ private slots:
         QBENCHMARK {
             m_matcher.elementHidingRulesForDomain(QStringLiteral("www.site42.com"));
         }
+    }
+
+    // The lists stay in memory as long as Fuyō runs.
+    void memory()
+    {
+        qInfo("memory: %.0f bytes per rule (budget 500)", m_bytes);
+        QVERIFY(m_bytes < 500);
     }
 
     // Fails if a change makes the hot path much slower: each request is checked while it waits.

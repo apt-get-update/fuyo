@@ -18,7 +18,6 @@
 #ifndef ADBLOCKMATCHER_H
 #define ADBLOCKMATCHER_H
 
-#include <QHash>
 #include <QUrl>
 #include <QVector>
 
@@ -65,8 +64,9 @@ private:
     AdBlockSearchTree m_networkExceptionTree;
     // « Fuyō »: the "||domain^" rules by their domain: a request looks up its host's suffixes
     // instead of trying each of these (some 100 000 in EasyList and EasyPrivacy) in turn.
-    QMultiHash<QString, const AdBlockRule*> m_networkBlockDomains;
-    QMultiHash<QString, const AdBlockRule*> m_networkExceptionDomains;
+    // Sorted by it (a hash took 100 bytes for each).
+    QVector<const AdBlockRule*> m_networkBlockDomains;
+    QVector<const AdBlockRule*> m_networkExceptionDomains;
 };
 
 #endif // ADBLOCKMATCHER_H
