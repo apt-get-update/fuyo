@@ -79,7 +79,7 @@ Page {
                         anchors.verticalCenter: parent.verticalCenter
                         Label {
                             width: parent.width
-                            text: modelData.host.replace(/^\w+:\/\//, "")
+                            text: modelData.host // http:// shown: not encrypted
                             truncationMode: TruncationMode.Fade
                             color: item.highlighted ? pageStack.palette.highlightColor : Theme.primaryColor
                         }

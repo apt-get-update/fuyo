@@ -5,13 +5,12 @@ import Fuyo 1.0
 
 // One tab's page. Shown: Active; hidden: the engine's recommendedState, Frozen at once, and
 // Discarded (the renderer goes, the page reloads when shown again) only after 5 min out of
-// sight, so a quick tab switch never reloads.
+// sight, or once 3 others were shown since (BrowserPage), so a quick tab switch never reloads.
 WebEngineView {
     id: web
 
     property int index
     property string first // the URL it opens with ("" for the Speed Dial)
-    property bool lazy // a restored tab: it loads when first shown
     property bool started
     readonly property bool shown: index === app.current
     // On screen: the current tab while Fuyō is in front (or under the share window). Out of sight, Chromium stops drawing,
@@ -21,6 +20,7 @@ WebEngineView {
     signal scrolled(real dy)
     signal menuFor(var request)
     signal dialog(var request)
+    signal external(var url) // a link for another app (tel:...)
     signal permission(var request)
     signal certificate(var error)
     signal pick(var request)      // a file to upload (the native pickers, BrowserPage)
@@ -34,11 +34,19 @@ WebEngineView {
     // they leave at default follows Fuyō's settings.
     property string siteUrl: first
     readonly property var site: store.settings && store.siteAttributes(siteUrl) // qmllint disable unqualified
+    // What a site is allowed more than others: once its page is there, not while the last one still is.
+    readonly property var here: store.settings && store.siteAttributes(url.toString()) // qmllint disable unqualified
     onNavigationRequested: function (request) {
+        // Another app's (tel:): the engine passes it here after a touch only; the user is asked (Falkon's WebPage).
+        if (store.external(request.url)) { // qmllint disable unqualified
+            request.reject()
+            if (request.isMainFrame) external(request.url)
+            return
+        }
         if (request.isMainFrame) siteUrl = request.url.toString()
         // A link to a user script (Falkon's GM_Plugin::acceptNavigationRequest()): it is shown,
         // and GreaseMonkey asks to install it.
-        if (request.navigationType === WebEngineNavigationRequest.LinkClickedNavigation
+        if (request.isMainFrame && request.navigationType === WebEngineNavigationRequest.LinkClickedNavigation
                 && /\.user\.js$/.test(request.url.toString().replace(/[?#].*$/, "")))
             store.greasemonkey.downloadScript(request.url) // qmllint disable unqualified
     }
@@ -55,19 +63,28 @@ WebEngineView {
     // CSS width 412 px whichever way the phone faces, as an Android phone: Keel gives Qt a
     // pixel ratio of 1, so the page is zoomed instead; times the system's text size (Settings >
     // Display > Text size: Silica's font sizes over their base ones).
-    zoomFactor: Math.min(Screen.width, Screen.height) / 412 * (site.zoom || store.settings.zoom) / 100 // qmllint disable unqualified
-                * (Theme.fontSizeMediumBase > 0 ? Theme.fontSizeMedium / Theme.fontSizeMediumBase : 1)
+    readonly property real natural: Math.min(Screen.width, Screen.height) / 412
+                                    * (Theme.fontSizeMediumBase > 0 ? Theme.fontSizeMedium / Theme.fontSizeMediumBase : 1)
+    // Over 5 the engine changes nothing at all.
+    zoomFactor: Math.min(5, natural * (site.zoom || store.settings.zoom) / 100) // qmllint disable unqualified
     lifecycleState: seen || _behind ? WebEngineView.LifecycleState.Active
                   : recommendedState === WebEngineView.LifecycleState.Discarded && (shown || !_resting) ? WebEngineView.LifecycleState.Frozen
                   : recommendedState
-    property bool _resting // 5 min out of sight
-    Timer { id: rest; interval: 5 * 60 * 1000; onTriggered: web._resting = true }
+    property bool _resting // 5 min out of sight, or rest()
+    property real leftAt // when it was last seen, 0: never
+    function rest() { _resting = true }
+    Timer { id: resting; interval: 5 * 60 * 1000; onTriggered: web.rest() }
+    on_BehindChanged: if (!_behind && !seen) resting.restart() // opened behind, not looked at yet
     onSeenChanged: {
         _resting = false
-        if (seen) rest.stop(); else rest.restart()
+        if (seen) resting.stop(); else { leftAt = Date.now(); resting.restart() }
         if (seen && _dead) revive() // a renderer lost while out of sight (below)
     }
-    backgroundColor: Theme.colorScheme === Theme.LightOnDark ? "black" : "white"
+    // Under the page: dark until it draws (no white flash), then white, as a page that sets no
+    // colours of its own writes in black. A dark page paints its own.
+    property bool _drawn
+    backgroundColor: app.dark && !_drawn ? "black" : "white"
+    onLoadProgressChanged: if (loadProgress > 0) _drawn = loadProgress >= 50 // 0: still the page before
     settings.dnsPrefetchEnabled: true
     settings.webRTCPublicInterfacesOnly: true // as Falkon: no local addresses to the sites
     // A file:// page (a download opened from its notification) reads no other local file.
@@ -77,13 +94,13 @@ WebEngineView {
     webChannelWorld: WebEngineScript.ApplicationWorld
     settings.autoLoadImages: site.autoLoadImages
     settings.javascriptEnabled: site.javascriptEnabled
-    settings.javascriptCanOpenWindows: site.javascriptCanOpenWindows
-    settings.javascriptCanAccessClipboard: site.javascriptCanAccessClipboard
-    settings.javascriptCanPaste: site.javascriptCanPaste
-    settings.allowWindowActivationFromJavaScript: site.allowWindowActivationFromJavaScript
+    settings.javascriptCanOpenWindows: here.javascriptCanOpenWindows
+    settings.javascriptCanAccessClipboard: here.javascriptCanAccessClipboard
+    settings.javascriptCanPaste: here.javascriptCanPaste
+    settings.allowWindowActivationFromJavaScript: here.allowWindowActivationFromJavaScript
     settings.localStorageEnabled: site.localStorageEnabled
     settings.fullScreenSupportEnabled: site.fullScreenSupportEnabled
-    settings.allowRunningInsecureContent: site.allowRunningInsecureContent
+    settings.allowRunningInsecureContent: here.allowRunningInsecureContent
     settings.playbackRequiresUserGesture: site.playbackRequiresUserGesture
     settings.readingFromCanvasEnabled: site.readingFromCanvasEnabled
     settings.forceDarkMode: site.forceDarkMode
@@ -93,15 +110,14 @@ WebEngineView {
         started = true
         if (first !== "") url = first
     }
-    Component.onCompleted: if (!lazy || shown) start()
-    onShownChanged: if (shown) start()
+    Component.onCompleted: start()
 
     onUrlChanged: {
         started = true
         if (index < app.tabs.count) app.tabs.setProperty(index, "url", url.toString())
         // Another site: its colour at once (the one it had last, else its icon's, fetched now),
         // until its own icon or theme-color comes.
-        var h = url.toString().replace(/^\w+:\/\/(www\.)?/, "").replace(/[\/:?#].*$/, "")
+        var h = store.host(url).replace(/^www\./, "") // qmllint disable unqualified
         if (h === _host) return
         _host = h
         _fav = store.siteColour(h) // qmllint disable unqualified
@@ -119,7 +135,9 @@ WebEngineView {
     onIconChanged: if (index < app.tabs.count && icon.toString() !== "") app.tabs.setProperty(index, "icon", icon.toString())
 
     onLoadingChanged: function (r) {
+        if (r.status !== WebEngineView.LoadStartedStatus) _drawn = true
         if (r.status === WebEngineView.LoadFailedStatus) _fresh = false
+        if (r.status === WebEngineView.LoadFailedStatus || r.status === WebEngineView.LoadStoppedStatus) siteUrl = url.toString() // it stays here
         if (r.status !== WebEngineView.LoadSucceededStatus) return
         if (shown) scrolled(-1e6) // a new page starts at its top: the bar shows (a short page never scrolls)
         store.visit(url.toString(), title) // qmllint disable unqualified
@@ -258,7 +276,10 @@ WebEngineView {
         request.accepted = true
         pickColor(request)
     }
-    onFullScreenRequested: function (request) { request.accept() } // isFullScreen follows (BrowserPage)
+    onFullScreenRequested: function (request) { // isFullScreen follows (BrowserPage)
+        request.accept()
+        if (request.toggleOn) app.notice(qsTr("%1 is in full screen").arg(store.host(request.origin, true))) // qmllint disable unqualified
+    }
     // A renderer gone (out of memory, a crash): the page loads again when it is on screen;
     // a second loss within a minute stays, with a notice (no reload loop).
     property bool _dead
@@ -279,6 +300,7 @@ WebEngineView {
     // A certificate the engine refuses: one allowed before for this site goes on, else the page
     // asks (Falkon's NetworkManager::certificateError(); the exception is by certificate too).
     onCertificateError: function (error) {
+        if (!error.isMainFrame) { error.rejectCertificate(); return } // a piece of the page: refused, no question
         if (error.overridable && store.sslAccepted(error)) { error.acceptCertificate(); return } // qmllint disable unqualified
         error.defer()
         certificate(error)

@@ -1,0 +1,849 @@
+Fuyō: draw pages with the phone's GPU driver (Android's, through libhybris: no GBM, no dma_buf
+export). QtWebEngine 6.8 put Chromium's GL contexts in the share group of Qt's and handed the texture
+over; 6.140 only knows dma_buf and Vulkan. This brings the shared texture back.
+Design and parts of the code from The Browser 1.4.0 (harbour-the-browser, same phone, Qt 5),
+SPDX-FileCopyrightText: 2026 Tomasz Sterna <tomasz@sterna.link>
+SPDX-License-Identifier: LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only (as the files patched)
+
+--- a/src/core/compositor/compositor.h
++++ b/src/core/compositor/compositor.h
+@@ -133,6 +133,9 @@
+     // Is the texture produced upside down?
+     virtual bool textureIsFlipped();
+ 
++    // Fuyō: did the GPU context die? Its textures must not be drawn any more.
++    virtual bool isContextLost() const { return false; }
++
+     // Are there resources to be released?
+     virtual bool hasResources() { return false; }
+ 
+--- a/src/core/compositor/native_skia_output_device.cpp
++++ b/src/core/compositor/native_skia_output_device.cpp
+@@ -18,6 +18,7 @@
+ #include "ui/gfx/native_pixmap.h"
+ #include "ui/gfx/gpu_fence.h"
+ #include "ui/gl/gl_fence.h"
++#include "ui/gl/gl_implementation.h"
+ 
+ #if BUILDFLAG(ENABLE_VULKAN)
+ #include "ui/base/ozone_buildflags.h"
+@@ -36,6 +37,7 @@
+ 
+ #if BUILDFLAG(IS_OZONE)
+ #include "ozone/gl_ozone_qt.h"
++#include "ozone/ozone_util_qt.h"
+ 
+ #include "ui/ozone/public/ozone_platform.h"
+ #endif
+@@ -67,6 +69,9 @@
+     , m_representationFactory(shared_image_representation_factory)
+     , m_deps(dependency)
+ {
++    m_gpuTaskRunner = base::SingleThreadTaskRunner::GetCurrentDefault();
++    m_weakThis = m_weakFactory.GetWeakPtr();
++
+     qCDebug(lcWebEngineCompositor, "Skia Graphics Context Type: %s",
+             gpu::GrContextTypeToString(contextState->gr_context_type()).c_str());
+ 
+@@ -94,12 +99,48 @@
+     };
+     qCDebug(lcWebEngineCompositor, "Native Pixmap Support Type: %s",
+             typeToString(ui::GLOzoneQt::getNativePixmapSupportType()));
++
++    // Fuyō: Qt Quick samples Chromium's own texture, see ozone_util_qt.h. After The Browser 1.4.0,
++    // SPDX-FileCopyrightText: 2026 Tomasz Sterna <tomasz@sterna.link>, same licences as this file.
++    m_isQtSharedGL = OzoneUtilQt::usingQtSharedGL()
++            && gl::GetGLImplementation() == gl::kGLImplementationEGLGLES2
++            && contextState->gr_context_type() == gpu::GrContextType::kGL;
++    if (m_isQtSharedGL)
++        m_contextState->AddContextLostObserver(this);
+ #endif
+ }
+ 
+ NativeSkiaOutputDevice::~NativeSkiaOutputDevice()
+ {
++    m_weakFactory.InvalidateWeakPtrs();
++    if (m_isQtSharedGL)
++        m_contextState->RemoveContextLostObserver(this);
+     unbind();
++    // Buffer's destructor looks at the members declared after the buffers.
++    m_frontBuffer.reset();
++    m_middleBuffer.reset();
++    m_backBuffer.reset();
++}
++
++void NativeSkiaOutputDevice::OnContextLost()
++{
++    m_contextLost = true;
++    qWarning("Qt shared GL: the compositor's context is lost, its output is made anew.");
++    readyToSwap();
++}
++
++void NativeSkiaOutputDevice::requestContextLoss(const char *reason)
++{
++    if (m_contextLost.exchange(true))
++        return;
++    qWarning("Qt shared GL: frame thrown away (%s).", reason);
++    // Chromium's observers belong to its GPU thread, this may be Qt's render thread. Holding the
++    // state only: this device may be gone when the task runs.
++    m_gpuTaskRunner->PostTask(
++            FROM_HERE,
++            base::BindOnce([](scoped_refptr<gpu::SharedContextState> state) {
++                state->MarkContextLost();
++            }, m_contextState));
+ }
+ 
+ void NativeSkiaOutputDevice::SetFrameSinkId(const viz::FrameSinkId &id)
+@@ -122,10 +163,16 @@
+ 
+     StartSwapBuffers(std::move(feedback));
+     m_frame = std::move(frame);
++    if (m_isQtSharedGL && (isContextLost() || !m_backBuffer->prepareSharedTexture())) {
++        requestContextLoss("no texture to share");
++        FinishSwapBuffers(gfx::SwapCompletionResult(gfx::SwapResult::SWAP_FAILED),
++                          gfx::Size(m_shape.imageInfo.width(), m_shape.imageInfo.height()),
++                          std::move(m_frame));
++        return;
++    }
+     {
+         QMutexLocker locker(&m_mutex);
+         m_backBuffer->createFence();
+-        m_gpuTaskRunner = base::SingleThreadTaskRunner::GetCurrentDefault();
+         std::swap(m_middleBuffer, m_backBuffer);
+         m_readyToUpdate = true;
+     }
+@@ -142,6 +189,8 @@
+ 
+ SkSurface *NativeSkiaOutputDevice::BeginPaint(std::vector<GrBackendSemaphore> *end_semaphores)
+ {
++    if (isContextLost())
++        return nullptr;
+     {
+         QMutexLocker locker(&m_mutex);
+         if (!m_backBuffer || m_backBuffer->shape() != m_shape) {
+@@ -165,12 +214,21 @@
+ 
+ void NativeSkiaOutputDevice::swapFrame()
+ {
++    if (isContextLost())
++        return;
+     QMutexLocker locker(&m_mutex);
+     if (m_readyToUpdate) {
++        // Qt may take a new frame without having drawn the last one (a page transition): its buffer
++        // must be given back before Chromium writes in it again.
++        if (m_isQtSharedGL && m_readyWithTexture) {
++            locker.unlock();
++            releaseTexture();
++            locker.relock();
++        }
+         std::swap(m_frontBuffer, m_middleBuffer);
+         m_gpuTaskRunner->PostTask(FROM_HERE,
+                                   base::BindOnce(&NativeSkiaOutputDevice::SwapBuffersFinished,
+-                                                 base::Unretained(this)));
++                                                 m_weakThis));
+         m_readyToUpdate = false;
+         if (m_frontBuffer) {
+             m_readyWithTexture = true;
+@@ -178,19 +236,19 @@
+         }
+         if (m_middleBuffer)
+             m_middleBuffer->freeTexture();
+-        m_gpuTaskRunner.reset();
+     }
+ }
+ 
+ void NativeSkiaOutputDevice::waitForTexture()
+ {
+-    if (m_readyWithTexture)
++    // Shared GL has waited in texture() already, where a failed wait can still drop the frame.
++    if (m_readyWithTexture && !m_isQtSharedGL)
+         m_frontBuffer->consumeFence();
+ }
+ 
+ void NativeSkiaOutputDevice::releaseTexture()
+ {
+-    if (m_readyWithTexture) {
++    if (m_frontBuffer && (m_readyWithTexture || m_isQtSharedGL)) {
+         m_frontBuffer->endPresent();
+         m_readyWithTexture = false;
+     }
+@@ -229,6 +287,8 @@
+ 
+ void NativeSkiaOutputDevice::SwapBuffersFinished()
+ {
++    if (isContextLost())
++        return;
+     {
+         QMutexLocker locker(&m_mutex);
+         std::swap(m_backBuffer, m_middleBuffer);
+@@ -246,6 +306,17 @@
+ 
+ NativeSkiaOutputDevice::Buffer::~Buffer()
+ {
++#if BUILDFLAG(IS_OZONE)
++    if (m_parent->m_isQtSharedGL) {
++        if (!m_parent->isContextLost() && !m_consumerFence.wait())
++            m_parent->requestContextLoss("Qt's fence, at clean-up");
++        if (m_parent->isContextLost() && m_skiaRepresentation)
++            m_skiaRepresentation->OnContextLost();
++        m_scopedSkiaReadAccess.reset();
++        m_cachedSkImage.reset();
++    }
++#endif
++
+     // FIXME: Can't be called in case of threaded rendering with unexposed window.
+     //DCHECK(!textureCleanupCallback);
+     if (textureCleanupCallback)
+@@ -329,6 +400,15 @@
+ 
+ SkSurface *NativeSkiaOutputDevice::Buffer::beginWriteSkia()
+ {
++#if BUILDFLAG(IS_OZONE)
++    if (m_parent->m_isQtSharedGL) {
++        if (!m_consumerFence.wait()) {
++            m_parent->requestContextLoss("Qt's fence");
++            return nullptr;
++        }
++        m_cachedSkImage.reset();
++    }
++#endif
+     DCHECK(!m_scopedSkiaWriteAccess);
+     DCHECK(!m_scopedOverlayReadAccess);
+     DCHECK(!m_presentCount);
+@@ -355,6 +435,11 @@
+ 
+ void NativeSkiaOutputDevice::Buffer::endWriteSkia(bool force_flush)
+ {
++    if (m_parent->isContextLost()) {
++        m_scopedSkiaWriteAccess.reset();
++        m_endSemaphores.clear();
++        return;
++    }
+     // The Flush now takes place in finishPaintCurrentBuffer on the CPU side.
+     // check if end_semaphores is not empty then flush here
+     DCHECK(m_scopedSkiaWriteAccess);
+@@ -395,6 +480,38 @@
+         qWarning("SKIA: Failed to create SkImage.");
+ }
+ 
++// On the GPU thread, before Qt can see the buffer: the texture's read access, its SkImage and a
++// fence behind all that was painted.
++bool NativeSkiaOutputDevice::Buffer::prepareSharedTexture()
++{
++#if BUILDFLAG(IS_OZONE)
++    if (!m_parent->m_contextState->MakeCurrent(nullptr))
++        return false;
++    std::vector<GrBackendSemaphore> beginSemaphores;
++    m_scopedSkiaReadAccess = m_skiaRepresentation->BeginScopedReadAccess(&beginSemaphores, nullptr);
++    if (!m_scopedSkiaReadAccess || !beginSemaphores.empty())
++        return false;
++    m_cachedSkImage = m_scopedSkiaReadAccess->CreateSkImage(m_parent->m_contextState.get());
++    if (!m_cachedSkImage)
++        return false;
++    m_producerFence.insert();
++    return true;
++#else
++    return false;
++#endif
++}
++
++bool NativeSkiaOutputDevice::Buffer::waitForSharedTexture()
++{
++#if BUILDFLAG(IS_OZONE)
++    if (!m_producerFence.wait()) {
++        m_parent->requestContextLoss("Chromium's fence");
++        return false;
++    }
++#endif
++    return !m_parent->isContextLost();
++}
++
+ void NativeSkiaOutputDevice::Buffer::beginPresent()
+ {
+     if (++m_presentCount != 1) {
+@@ -403,6 +520,10 @@
+     }
+ 
+     DCHECK(!m_scopedSkiaWriteAccess);
++    if (m_parent->m_isQtSharedGL) {
++        DCHECK(m_scopedSkiaReadAccess); // prepareSharedTexture()
++        return;
++    }
+     DCHECK(!m_scopedOverlayReadAccess && !m_scopedSkiaReadAccess);
+ 
+     if (m_overlayRepresentation) {
+@@ -427,6 +548,15 @@
+ 
+ void NativeSkiaOutputDevice::Buffer::endPresent()
+ {
++    if (m_parent->isContextLost()) {
++        m_presentCount = 0; // Chromium's GPU thread cleans up
++        return;
++    }
++#if BUILDFLAG(IS_OZONE)
++    // Qt may draw the same texture again without a new frame: a fence behind each time.
++    if (m_parent->m_isQtSharedGL)
++        m_consumerFence.insert();
++#endif
+     if (!m_presentCount)
+         return;
+     DCHECK(m_scopedOverlayReadAccess || m_scopedSkiaReadAccess);
+@@ -453,6 +583,8 @@
+ 
+ void NativeSkiaOutputDevice::Buffer::createFence()
+ {
++    if (m_parent->m_isQtSharedGL)
++        return; // prepareSharedTexture() made it
+     if (m_parent->m_contextState->gr_context_type() == gpu::GrContextType::kGL) {
+         // For some reason we still need to create this, but we do not need to wait on it.
+         m_fence = gl::GLFence::Create();
+--- a/src/core/compositor/native_skia_output_device.h
++++ b/src/core/compositor/native_skia_output_device.h
+@@ -7,6 +7,7 @@
+ 
+ #include "compositor.h"
+ 
++#include "base/memory/weak_ptr.h"
+ #include "base/task/single_thread_task_runner.h"
+ #include "components/viz/service/display_embedder/skia_output_device.h"
+ #include "gpu/command_buffer/service/shared_context_state.h"
+@@ -14,6 +15,12 @@
+ 
+ #include <QMutex>
+ 
++#include <atomic>
++
++#if BUILDFLAG(IS_OZONE)
++#include "ozone/ozone_util_qt.h"
++#endif
++
+ #if defined(Q_OS_WIN)
+ #include "ui/gl/dc_layer_overlay_image.h"
+ #endif
+@@ -46,7 +53,9 @@
+ 
+ namespace QtWebEngineCore {
+ 
+-class NativeSkiaOutputDevice : public viz::SkiaOutputDevice, public Compositor
++class NativeSkiaOutputDevice : public viz::SkiaOutputDevice,
++                               public Compositor,
++                               public gpu::SharedContextState::ContextLostObserver
+ {
+ public:
+     NativeSkiaOutputDevice(scoped_refptr<gpu::SharedContextState> contextState,
+@@ -79,6 +88,10 @@
+     QSize size() override;
+     bool requiresAlphaChannel() override;
+     float devicePixelRatio() override;
++    bool isContextLost() const override { return m_contextLost.load(); }
++
++    // Overridden from gpu::SharedContextState::ContextLostObserver.
++    void OnContextLost() override;
+ 
+ protected:
+     struct Shape
+@@ -113,6 +126,8 @@
+         void freeTexture();
+         void createFence();
+         void consumeFence();
++        bool prepareSharedTexture();
++        bool waitForSharedTexture();
+ 
+         sk_sp<SkImage> skImage();
+ #if BUILDFLAG(IS_OZONE)
+@@ -136,6 +151,10 @@
+         uint64_t m_estimatedSize = 0; // FIXME: estimate size
+         std::unique_ptr<gfx::GpuFence> m_acquireFence;
+         std::unique_ptr<gl::GLFence> m_fence;
++#if BUILDFLAG(IS_OZONE)
++        OzoneUtilQt::SharedGLFence m_producerFence; // Chromium has painted
++        OzoneUtilQt::SharedGLFence m_consumerFence; // Qt Quick has sampled
++#endif
+ #if BUILDFLAG(ENABLE_VULKAN)
+         VkFence m_vkFence = VK_NULL_HANDLE;
+         VkDevice m_vkDevice = VK_NULL_HANDLE;
+@@ -155,10 +174,13 @@
+     };
+ 
+ protected:
++    void requestContextLoss(const char *reason);
++
+     scoped_refptr<gpu::SharedContextState> m_contextState;
+     std::unique_ptr<Buffer> m_frontBuffer;
+     bool m_readyWithTexture = false;
+     bool m_isNativeBufferSupported = true;
++    bool m_isQtSharedGL = false; // OzoneUtilQt::usingQtSharedGL
+ 
+ private:
+     friend class NativeSkiaOutputDevice::Buffer;
+@@ -176,6 +198,9 @@
+     viz::OutputSurfaceFrame m_frame;
+     bool m_readyToUpdate = false;
+     scoped_refptr<base::SingleThreadTaskRunner> m_gpuTaskRunner;
++    std::atomic<bool> m_contextLost{ false };
++    base::WeakPtr<NativeSkiaOutputDevice> m_weakThis;
++    base::WeakPtrFactory<NativeSkiaOutputDevice> m_weakFactory{ this };
+ };
+ 
+ } // namespace QtWebEngineCore
+--- a/src/core/compositor/native_skia_output_device_opengl.cpp
++++ b/src/core/compositor/native_skia_output_device_opengl.cpp
+@@ -17,7 +17,10 @@
+ #include "ozone/ozone_util_qt.h"
+ 
+ #include "base/posix/eintr_wrapper.h"
++#include "third_party/skia/include/gpu/ganesh/GrBackendSurface.h"
++#include "third_party/skia/include/gpu/ganesh/SkImageGanesh.h"
+ #include "third_party/skia/include/gpu/ganesh/gl/GrGLBackendSurface.h"
++#include "third_party/skia/include/gpu/ganesh/gl/GrGLTypes.h"
+ #include "ui/gfx/linux/drm_util_linux.h"
+ #include "ui/gfx/linux/native_pixmap_dmabuf.h"
+ 
+@@ -142,10 +145,27 @@
+ 
+ QSGTexture *NativeSkiaOutputDeviceOpenGL::texture(QQuickWindow *win, uint32_t textureOptions)
+ {
+-    if (!m_frontBuffer || !m_readyWithTexture)
++    if (!m_frontBuffer || !m_readyWithTexture || isContextLost())
+         return nullptr;
+ 
+ #if BUILDFLAG(IS_OZONE)
++    if (m_isQtSharedGL) {
++        // Fuyō: Chromium's texture itself. The wrapper does not own it, Skia does.
++        if (!m_frontBuffer->waitForSharedTexture())
++            return nullptr;
++        GrBackendTexture backendTexture;
++        GrGLTextureInfo info;
++        const sk_sp<SkImage> image = m_frontBuffer->skImage();
++        if (!image || !SkImages::GetBackendTextureFromImage(image, &backendTexture, false)
++            || !GrBackendTextures::GetGLTextureInfo(backendTexture, &info)
++            || info.fTarget != GL_TEXTURE_2D) {
++            requestContextLoss("no GL texture in Skia's image");
++            return nullptr;
++        }
++        return QNativeInterface::QSGOpenGLTexture::fromNative(
++                info.fID, win, size(), QQuickWindow::CreateTextureOptions(textureOptions));
++    }
++
+     scoped_refptr<gfx::NativePixmap> nativePixmap = m_frontBuffer->nativePixmap();
+ #if BUILDFLAG(ENABLE_VULKAN)
+     GrVkImageInfo vkImageInfo;
+--- a/src/core/ozone/gl_ozone_qt.cpp
++++ b/src/core/ozone/gl_ozone_qt.cpp
+@@ -16,7 +16,9 @@
+ 
+ #include "ui/base/ozone_buildflags.h"
+ #include "ui/gl/gl_bindings.h"
++#include "ui/gl/gl_context_egl.h"
+ #include "ui/gl/gl_display.h"
++#include "ui/gl/gl_share_group.h"
+ #include "ui/gl/gl_surface.h"
+ #include "ui/gl/gl_utils.h"
+ #include "ui/ozone/common/native_pixmap_egl_binding.h"
+@@ -167,6 +169,53 @@
+ #endif
+ }
+ 
++scoped_refptr<gl::GLContext> GLOzoneEGLQt::CreateGLContext(gl::GLShareGroup *share_group,
++                                                          gl::GLSurface *compatible_surface,
++                                                          const gl::GLContextAttribs &attribs)
++{
++    if (!OzoneUtilQt::usingQtSharedGL())
++        return GLOzoneEGL::CreateGLContext(share_group, compatible_surface, attribs);
++
++    auto *display = compatible_surface->GetGLDisplay()->GetAs<gl::GLDisplayEGL>();
++    if (display->GetDisplay() != OzoneUtilQt::qtSharedGLDisplay()) {
++        qWarning("Qt shared GL: Chromium's EGL display is not Qt's.");
++        return nullptr;
++    }
++
++    // Seeds an empty share group with Qt's context: only its handle, Qt stays its owner. The first
++    // real context of the group is created shared with it, the next ones with that one.
++    class QtShareContext final : public gl::GLContextEGL
++    {
++    public:
++        explicit QtShareContext(gl::GLShareGroup *group) : gl::GLContextEGL(group) { }
++        void *GetHandle() override { return OzoneUtilQt::qtSharedGLContext(); }
++
++    private:
++        ~QtShareContext() override = default;
++    };
++    scoped_refptr<gl::GLShareGroup> group =
++            share_group ? share_group : base::MakeRefCounted<gl::GLShareGroup>().get();
++    scoped_refptr<gl::GLContext> seed;
++    if (!group->GetHandle())
++        seed = base::MakeRefCounted<QtShareContext>(group.get());
++
++    // EGL refuses (EGL_BAD_MATCH) to share between contexts with different reset strategies, and Qt's
++    // are plain ones. Chromium's validating decoder still checks every command of a page.
++    gl::GLContextAttribs plain = attribs;
++    plain.lose_context_on_reset = false;
++    plain.robust_buffer_access = false;
++    return GLOzoneEGL::CreateGLContext(group.get(), compatible_surface, plain);
++}
++
++gl::EGLDisplayPlatform GLOzoneEGLQt::GetNativeDisplay()
++{
++    if (OzoneUtilQt::usingQtSharedGL()) {
++        return gl::EGLDisplayPlatform(
++                reinterpret_cast<EGLNativeDisplayType>(OzoneUtilQt::qtSharedGLNativeDisplay()));
++    }
++    return GLOzoneQt::GetNativeDisplay();
++}
++
+ bool GLOzoneEGLQt::LoadGLES2Bindings(const gl::GLImplementationParts & /*implementation*/)
+ {
+     gl::GLGetProcAddressProc getProcAddressPtr = nullptr;
+--- a/src/core/ozone/gl_ozone_qt.h
++++ b/src/core/ozone/gl_ozone_qt.h
+@@ -63,8 +63,13 @@
+ {
+ public:
+     void ShutdownGL(gl::GLDisplay *display) override;
++    // Fuyō: in Qt's share group (OzoneUtilQt::usingQtSharedGL)
++    scoped_refptr<gl::GLContext> CreateGLContext(gl::GLShareGroup *share_group,
++                                                 gl::GLSurface *compatible_surface,
++                                                 const gl::GLContextAttribs &attribs) override;
+ 
+ protected:
++    gl::EGLDisplayPlatform GetNativeDisplay() override;
+     bool LoadGLES2Bindings(const gl::GLImplementationParts &implementation) override;
+ 
+ private:
+--- a/src/core/ozone/ozone_util_qt.cpp
++++ b/src/core/ozone/ozone_util_qt.cpp
+@@ -4,9 +4,13 @@
+ 
+ #include "ozone_util_qt.h"
+ 
++#include "ui/gl/buildflags.h"
++
+ #include <QtGui/qguiapplication.h>
+ #include <qpa/qplatformnativeinterface.h>
+ 
++#include <EGL/egl.h>
++#include <EGL/eglext.h>
+ #include <drm_fourcc.h>
+ #include <iomanip>
+ #include <sstream>
+@@ -14,11 +18,165 @@
+ 
+ #if QT_CONFIG(opengl)
+ #include <QtGui/qopenglcontext.h>
++#include <QtGui/qopenglcontext_platform.h>
+ #endif
+ 
+ QT_BEGIN_NAMESPACE
+ 
+ namespace OzoneUtilQt {
++
++// Fuyō: Qt's EGL context and the driver's fences; see ozone_util_qt.h. The shape of it (a handle-only
++// share context, fences both ways) is The Browser 1.4.0's,
++// SPDX-FileCopyrightText: 2026 Tomasz Sterna <tomasz@sterna.link>, same licences as this file.
++namespace {
++struct SharedGL
++{
++    void *context = nullptr;
++    void *display = nullptr;
++    void *nativeDisplay = nullptr;
++    PFNEGLCREATESYNCKHRPROC createSync = nullptr;
++    PFNEGLDESTROYSYNCKHRPROC destroySync = nullptr;
++    PFNEGLWAITSYNCKHRPROC waitSync = nullptr;
++    PFNEGLCLIENTWAITSYNCKHRPROC clientWaitSync = nullptr;
++    void (*flush)() = nullptr;
++    void (*finish)() = nullptr;
++};
++
++SharedGL findSharedGL()
++{
++#if QT_CONFIG(opengl) && QT_CONFIG(egl) && BUILDFLAG(ENABLE_VALIDATING_COMMAND_DECODER)
++    const QByteArray wish = qgetenv("QTWEBENGINE_QT_SHARED_GL");
++    if (wish == "0")
++        return {};
++    QOpenGLContext *context = QOpenGLContext::globalShareContext();
++    if (!context) {
++        // QtWebEngineQuick::initialize() did it until 6.8; it does nothing since 6.140.
++        qWarning("Qt shared GL: off, the application did not set Qt::AA_ShareOpenGLContexts.");
++        return {};
++    }
++    if (!context->isValid() || !context->isOpenGLES())
++        return {};
++    auto *egl = context->nativeInterface<QNativeInterface::QEGLContext>();
++    if (!egl || !egl->nativeContext() || !egl->display())
++        return {};
++
++    SharedGL gl;
++    gl.context = egl->nativeContext();
++    gl.display = egl->display();
++    auto resolve = [context](auto &function, const char *name) {
++        function = reinterpret_cast<std::decay_t<decltype(function)>>(context->getProcAddress(name));
++    };
++    PFNEGLQUERYSTRINGPROC queryString;
++    PFNEGLGETDISPLAYPROC getDisplay;
++    resolve(queryString, "eglQueryString");
++    resolve(getDisplay, "eglGetDisplay");
++    resolve(gl.flush, "glFlush");
++    resolve(gl.finish, "glFinish");
++    if (!queryString || !getDisplay || !gl.flush || !gl.finish)
++        return {};
++    const QByteArrayList extensions =
++            QByteArray(queryString(gl.display, EGL_EXTENSIONS)).split(' ');
++
++    // A driver that can export a dma_buf (Mesa, Nvidia) keeps upstream's way.
++    if (wish != "1" && extensions.contains("EGL_MESA_image_dma_buf_export"))
++        return {};
++
++    // Chromium opens the display by itself: it must come to the very one Qt has.
++    if (getDisplay(EGL_DEFAULT_DISPLAY) != gl.display) {
++        QPlatformNativeInterface *native = QGuiApplication::platformNativeInterface();
++        gl.nativeDisplay = native ? native->nativeResourceForIntegration("wl_display") : nullptr;
++        if (!gl.nativeDisplay
++            || getDisplay(reinterpret_cast<EGLNativeDisplayType>(gl.nativeDisplay)) != gl.display) {
++            qWarning("Qt shared GL: Qt's EGL display is out of Chromium's reach.");
++            return {};
++        }
++    }
++
++    if (extensions.contains("EGL_KHR_fence_sync")
++        && qgetenv("QTWEBENGINE_QT_SHARED_GL_SYNC") != "finish") {
++        resolve(gl.createSync, "eglCreateSyncKHR");
++        resolve(gl.destroySync, "eglDestroySyncKHR");
++        resolve(gl.clientWaitSync, "eglClientWaitSyncKHR");
++        if (extensions.contains("EGL_KHR_wait_sync"))
++            resolve(gl.waitSync, "eglWaitSyncKHR");
++        if (!gl.destroySync || !gl.clientWaitSync)
++            gl.createSync = nullptr;
++    }
++    qInfo("Qt shared GL: on, synchronized by %s.",
++          !gl.createSync ? "glFinish" : gl.waitSync ? "EGL server fences" : "EGL client fences");
++    return gl;
++#else
++    return {};
++#endif
++}
++
++const SharedGL &sharedGL()
++{
++    // First called on the UI thread, before Chromium's GPU thread is there (web_engine_context.cpp).
++    static const SharedGL gl = findSharedGL();
++    return gl;
++}
++} // namespace
++
++bool usingQtSharedGL()
++{
++    return sharedGL().context != nullptr;
++}
++
++void *qtSharedGLContext()
++{
++    return sharedGL().context;
++}
++
++void *qtSharedGLDisplay()
++{
++    return sharedGL().display;
++}
++
++void *qtSharedGLNativeDisplay()
++{
++    return sharedGL().nativeDisplay;
++}
++
++SharedGLFence::~SharedGLFence()
++{
++    reset();
++}
++
++void SharedGLFence::reset()
++{
++    if (m_sync)
++        sharedGL().destroySync(sharedGL().display, m_sync);
++    m_sync = nullptr;
++}
++
++void SharedGLFence::insert()
++{
++    const SharedGL &gl = sharedGL();
++    // A new fence in the same command stream covers all that the old one did.
++    reset();
++    if (gl.createSync)
++        m_sync = gl.createSync(gl.display, EGL_SYNC_FENCE_KHR, nullptr);
++    if (m_sync)
++        gl.flush(); // the fence must reach the GPU, or the other thread waits for ever
++    else
++        gl.finish();
++}
++
++bool SharedGLFence::wait()
++{
++    if (!m_sync)
++        return true;
++    const SharedGL &gl = sharedGL();
++    bool done = gl.waitSync && gl.waitSync(gl.display, m_sync, 0) == EGL_TRUE;
++    if (!done) {
++        done = gl.clientWaitSync(gl.display, m_sync, 0, 5'000'000'000ull)
++                == EGL_CONDITION_SATISFIED_KHR;
++    }
++    reset();
++    return done;
++}
++
+ void *getXDisplay()
+ {
+ #if QT_CONFIG(xcb)
+--- a/src/core/ozone/ozone_util_qt.h
++++ b/src/core/ozone/ozone_util_qt.h
+@@ -18,6 +18,33 @@
+ QOpenGLContext *getQOpenGLContext();
+ bool usingGLX();
+ bool usingEGL();
++
++// Fuyō (after The Browser 1.4.0's "Qt shared GL"): on a phone's Android driver (libhybris: no GBM,
++// no dma_buf export) Chromium's GL contexts join the share group of Qt's, as QtWebEngine 6.8 did, and
++// Qt Quick draws Chromium's texture itself. False on a desktop driver (Mesa) and with
++// QTWEBENGINE_QT_SHARED_GL=0; =1 asks for it anywhere.
++bool usingQtSharedGL();
++void *qtSharedGLContext(); // EGLContext
++void *qtSharedGLDisplay(); // EGLDisplay
++void *qtSharedGLNativeDisplay(); // the native display that eglGetDisplay() turns into Qt's
++
++// An EGL fence, made on one of the two GL threads and waited for on the other: driver entry points
++// (from Qt), as Chromium's GL dispatch is not there on Qt's render thread. Without EGL_KHR_fence_sync,
++// or with QTWEBENGINE_QT_SHARED_GL_SYNC=finish, insert() is a glFinish().
++class SharedGLFence
++{
++public:
++    SharedGLFence() = default;
++    ~SharedGLFence();
++    void insert();
++    bool wait(); // false: the GPU did not get there in 5 s
++    void reset();
++
++private:
++    Q_DISABLE_COPY(SharedGLFence)
++    void *m_sync = nullptr;
++};
++
+ std::string drmFormatModifierToString(const uint64_t modifier);
+ } // namespace OzoneUtilQt
+ 
+--- a/src/core/render_widget_host_view_qt_delegate_item.cpp
++++ b/src/core/render_widget_host_view_qt_delegate_item.cpp
+@@ -450,6 +450,10 @@
+     auto comp = compositor();
+     if (!comp)
+         return oldNode;
++    if (comp->isContextLost()) {
++        delete oldNode; // its texture went with the context
++        return nullptr;
++    }
+ 
+     if (comp->type() == Compositor::Type::Native
+         && QGuiApplication::platformName() == "offscreen"_L1) {
+@@ -492,7 +496,7 @@
+         if (comp->textureIsFlipped())
+             node->setTextureCoordinatesTransform(QSGImageNode::MirrorVertically);
+     } else {
+-        if (!oldNode || comp->type() == Compositor::Type::Software) {
++        if (!oldNode || comp->type() == Compositor::Type::Software || comp->isContextLost()) {
+             qDebug("Compositor returned null texture");
+             delete node;
+             return nullptr;
+--- a/src/core/web_engine_context.cpp
++++ b/src/core/web_engine_context.cpp
+@@ -184,6 +184,12 @@
+     if (!usingSupportedSGBackend() || cmd.HasSwitch(switches::kDisableGpu))
+         return gl::kGLImplementationDisabledName;
+ 
++#if QT_CONFIG(opengl) && BUILDFLAG(IS_OZONE)
++    // Fuyō: the phone's own EGL, not ANGLE over it (ozone_util_qt.h)
++    if (OzoneUtilQt::usingQtSharedGL())
++        return gl::kGLImplementationEGLName;
++#endif
++
+ #if defined(Q_OS_WIN)
+     // Qt Quick runs on a software adapter (WARP), e.g. because the D3D11 smoke
+     // test failed on an old GPU. GPU compositing in Chromium fails there and
+@@ -754,13 +760,17 @@
+     if (useEmbeddedSwitches) {
+         // embedded switches are based on the switches for Android, see content/browser/android/content_startup_flags.cc
+         enableFeatures.push_back(features::kOverlayScrollbar.name);
++        // Fuyō: Blink takes the desktop's Fluent bars, on by default now, before the overlay ones;
++        // they take room from the page, which a phone's page does not expect.
++        disableFeatures.push_back(features::kFluentScrollbar.name);
+         parsedCommandLine.AppendSwitch(switches::kEnableViewport);
+         parsedCommandLine.AppendSwitch(input::switches::kValidateInputEventStream);
+         parsedCommandLine.AppendSwitch(switches::kDisableCompositedAntialiasing);
+     }
+ 
+ #if BUILDFLAG(IS_OZONE)
+-    if (!RhiGpuInfo::instance()->isGbmSupported()) {
++    // Fuyō: isGbmSupported() says yes to any EGL that is not Nvidia's, a phone's too.
++    if (!RhiGpuInfo::instance()->isGbmSupported() || OzoneUtilQt::usingQtSharedGL()) {
+         disableFeatures.push_back(media::kAcceleratedVideoDecodeLinux.name);
+         parsedCommandLine.AppendSwitch(switches::kDisableGpuMemoryBufferVideoFrames);
+     }
+@@ -770,6 +780,20 @@
+     parsedCommandLine.AppendSwitch(switches::kInProcessGPU);
+ 
+     std::string glType = getGLType(parsedCommandLine);
++#if QT_CONFIG(opengl) && BUILDFLAG(IS_OZONE)
++    const bool qtSharedGL =
++            glType == gl::kGLImplementationEGLName && OzoneUtilQt::usingQtSharedGL();
++    // Fuyō: passthrough is for ANGLE, which checks the pages' WebGL calls by itself; the phone's
++    // plain driver needs the decoder that does.
++    if (qtSharedGL) {
++        if (parsedCommandLine.HasSwitch(switches::kUseCmdDecoder))
++            parsedCommandLine.RemoveSwitch(switches::kUseCmdDecoder);
++        parsedCommandLine.AppendSwitchASCII(switches::kUseCmdDecoder,
++                                            gl::kCmdDecoderValidatingName);
++    }
++#else
++    const bool qtSharedGL = false;
++#endif
+     // Always set --use-gl.
+     if (!parsedCommandLine.HasSwitch(switches::kUseGL))
+         parsedCommandLine.AppendSwitchASCII(switches::kUseGL, glType);
+@@ -790,7 +814,8 @@
+ 
+ #if BUILDFLAG(IS_OZONE)
+ #if QT_CONFIG(opengl)
+-    syncDrmRenderNode(&parsedCommandLine);
++    if (!qtSharedGL)
++        syncDrmRenderNode(&parsedCommandLine);
+ #endif
+ 
+     if ((QQuickWindow::graphicsApi() == QSGRendererInterface::OpenGL
+@@ -798,7 +823,7 @@
+         && usingSupportedSGBackend()) {
+         const bool disableGpu = parsedCommandLine.HasSwitch(switches::kDisableGpu);
+         const bool usingVulkan = isFeatureEnabled(features::kVulkan.name, parsedCommandLine);
+-        if (!disableGpu && !usingVulkan && !RhiGpuInfo::instance()->isGbmSupported()) {
++        if (!disableGpu && !usingVulkan && !qtSharedGL && !RhiGpuInfo::instance()->isGbmSupported()) {
+ #if QT_CONFIG(webengine_vulkan)
+             if (RhiGpuInfo::isVulkanSupported()) {
+                 qWarning("GBM is not supported with the current configuration. "
+--- a/src/core/ozone/surface_factory_qt.cpp
++++ b/src/core/ozone/surface_factory_qt.cpp
+@@ -206,6 +206,9 @@
+ 
+ bool SurfaceFactoryQt::CanCreateNativePixmapForFormat(gfx::BufferFormat format)
+ {
++    if (!SupportsNativePixmaps())
++        return false;
++
+ #if QT_CONFIG(opengl)
+ #if BUILDFLAG(IS_OZONE_X11) && QT_CONFIG(xcb_glx_plugin)
+     if (OzoneUtilQt::usingGLX())
+@@ -224,6 +227,10 @@
+ // static
+ bool SurfaceFactoryQt::SupportsNativePixmaps()
+ {
++    // Fuyō: textures are shared as they are, and EGLHelper must not try GBM.
++    if (OzoneUtilQt::usingQtSharedGL())
++        return false;
++
+ #if QT_CONFIG(opengl)
+ #if BUILDFLAG(IS_OZONE_X11) && QT_CONFIG(xcb_glx_plugin)
+     if (OzoneUtilQt::usingGLX())

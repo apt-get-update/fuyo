@@ -56,20 +56,22 @@ signals:
 
 private:
     struct Rules {
-        QVector<AdBlockRule *> all;
+        QVector<AdBlockRule *> all; // those the matcher can use
+        qint64 count = 0;           // the lists' rules, the others too
         AdBlockMatcher matcher;
         QString genericCss; // the script of the rules for every site, made once
         ~Rules();
     };
     bool read(Rules *r, const QString &path, int gen, bool header = true) const;
     void loadSoon();
-    void fetch(const QString &url);
+    bool fetch(const QString &url); // false: refused
     void note(const QString &url, const QVariantMap &change); // into m_lists
     bool allowed(const QUrl &page) const; // under m_mutex
     static QString fileName(const QString &url);
 
     std::atomic<bool> m_on{true};
     std::atomic<int> m_gen{0}; // the newest read
+    std::atomic<bool> m_loaded{false}; // m_rules is there
     QStringList m_urls;        // the lists switched on
     int m_pending = 0;         // lists being fetched: read again once all are in
     bool m_fetched = false;    // one of them came in

@@ -36,6 +36,23 @@ private slots:
         QFETCH(bool, expected);
         QCOMPARE(::openable(url), expected);
     }
+
+    void external()
+    {
+        for (const char *url : {"tel:112", "SMS:112", "intent://x#Intent;end", "mailto:a@b.test", "market://x"})
+            QVERIFY2(::external(QUrl(url)), url);
+        for (const char *url : {"https://a.test/", "HTTP://a.test/", "about:blank", "data:text/html,a", "blob:https://a.test/1", "a.html", ""})
+            QVERIFY2(!::external(QUrl(url)), url);
+    }
+
+    void host()
+    {
+        QCOMPARE(hostOf(QUrl("https://bank.test@evil.test/x")), "evil.test");
+        QCOMPARE(hostOf(QUrl("https://a.test:8443/x")), "a.test");
+        QCOMPARE(hostOf(QUrl("https://a.test:8443/x"), true), "a.test:8443");
+        QCOMPARE(hostOf(QUrl(QString::fromUtf8("https://b\u00fccher.de/"))), "xn--bcher-kva.de");
+        QCOMPARE(hostOf(QUrl("about:blank"), true), "");
+    }
 };
 
 QTEST_GUILESS_MAIN(TestLinks)

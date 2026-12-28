@@ -190,6 +190,11 @@ QString PasswordManager::createHost(const QUrl &url)
         host.append(QString::number(url.port()));
     }
 
+    // « Fuyō »: anybody on the network can write an http page: it never gets an https login. (No
+    // scheme, as Falkon's and the old entries: https.)
+    if (url.scheme() != QLatin1String("https"))
+        host.prepend(url.scheme() + QLatin1String("://"));
+
     return host;
 }
 

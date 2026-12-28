@@ -20,21 +20,13 @@
 #include "adblocknetworkrequest.h"
 #include "adblockrule.h"
 
-
-AdBlockSearchTree::AdBlockSearchTree()
-    : m_root(new Node)
-{
-}
-
-AdBlockSearchTree::~AdBlockSearchTree()
-{
-    deleteNode(m_root);
-}
+#include <algorithm>
+#include <iterator>
 
 void AdBlockSearchTree::clear()
 {
-    deleteNode(m_root);
-    m_root = new Node;
+    m_entries = {};
+    std::fill(std::begin(m_first), std::end(m_first), 0);
 }
 
 // « Fuyō »: the text a rule's URLs must contain: a "contains" rule's string, or the longest
@@ -49,37 +41,31 @@ QString AdBlockSearchTree::key(const AdBlockRule *rule)
         || !rule->domainMatchString().isEmpty())
         return {};
     QString longest;
-    for (const QStringMatcher &m : std::as_const(rule->m_regExp->matchers))
-        if (m.pattern().size() > longest.size())
-            longest = m.pattern();
+    for (const QString &piece : std::as_const(rule->m_regExp->pieces))
+        if (piece.size() > longest.size())
+            longest = piece;
     return longest.size() >= 3 ? longest.toLower() : QString();
 }
 
 bool AdBlockSearchTree::add(const AdBlockRule* rule)
 {
-    const QString filter = key(rule);
-    int len = filter.size();
-
-    if (len <= 0) {
+    const QString text = key(rule);
+    if (text.isEmpty())
         return false;
-    }
-
-    Node* node = m_root;
-
-    for (int i = 0; i < len; ++i) {
-        const QChar c = filter.at(i);
-        Node *next = node->children.value(c);
-        if (!next) {
-            next = new Node;
-            next->c = c;
-            node->children[c] = next;
-        }
-        node = next;
-    }
-
-    node->rules.append(rule);
-
+    m_entries.append({text, rule});
     return true;
+}
+
+void AdBlockSearchTree::sort()
+{
+    std::stable_sort(m_entries.begin(), m_entries.end(), [](const Entry &a, const Entry &b) { return a.text < b.text; });
+    m_entries.squeeze();
+    qsizetype i = 0;
+    for (int c = 0; c < 129; ++c) {
+        while (i < m_entries.size() && m_entries.at(i).text.at(0).unicode() < c)
+            ++i;
+        m_first[c] = i;
+    }
 }
 
 const AdBlockRule* AdBlockSearchTree::find(const AdBlockNeworkRequest &request, const QString &domain, const QString &urlString) const
@@ -104,48 +90,20 @@ const AdBlockRule* AdBlockSearchTree::find(const AdBlockNeworkRequest &request, 
 
 const AdBlockRule* AdBlockSearchTree::prefixSearch(const AdBlockNeworkRequest &request, const QString &domain, const QString &urlString, const QChar* string, int len) const
 {
-    if (len <= 0) {
+    if (len <= 0 || string[0].unicode() >= 128) // the URLs are encoded: ASCII
         return nullptr;
-    }
-
-    QChar c = string[0];
-
-    Node* node = m_root->children.value(c);
-    if (!node) {
-        return nullptr;
-    }
-
-    for (int i = 1; i < len; ++i) {
-        const QChar c = (++string)[0];
-
-        for (const AdBlockRule *rule : std::as_const(node->rules))
-            if (rule->networkMatch(request, domain, urlString))
-                return rule;
-
-        node = node->children.value(c);
-        if (!node) {
+    auto from = m_entries.cbegin() + m_first[string[0].unicode()];
+    auto to = m_entries.cbegin() + m_first[string[0].unicode() + 1];
+    for (int i = 1; from != to; ++i) {
+        // Here every text from..to starts with the URL's i characters: those that end there match.
+        for (; from != to && from->text.size() == i; ++from)
+            if (from->rule->networkMatch(request, domain, urlString))
+                return from->rule;
+        if (i == len)
             return nullptr;
-        }
+        const QChar c = string[i];
+        from = std::partition_point(from, to, [i, c](const Entry &e) { return e.text.at(i) < c; });
+        to = std::partition_point(from, to, [i, c](const Entry &e) { return e.text.at(i) == c; });
     }
-
-    for (const AdBlockRule *rule : std::as_const(node->rules))
-        if (rule->networkMatch(request, domain, urlString))
-            return rule;
-
     return nullptr;
-}
-
-void AdBlockSearchTree::deleteNode(AdBlockSearchTree::Node* node)
-{
-    if (!node) {
-        return;
-    }
-
-    QHashIterator<QChar, Node*> i(node->children);
-    while (i.hasNext()) {
-        i.next();
-        deleteNode(i.value());
-    }
-
-    delete node;
 }

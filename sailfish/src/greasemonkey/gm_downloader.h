@@ -38,6 +38,7 @@ public:
     explicit GM_Downloader(const QUrl &url, GM_Manager *manager, const Mode mode = DownloadMainScript);
 
     void updateScript(const QString& fileName);
+    QUrl url() const; // « Fuyō »: where it came from, after the redirects
 
 Q_SIGNALS:
     void finished(const QString& fileName);

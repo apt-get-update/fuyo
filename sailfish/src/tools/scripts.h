@@ -20,6 +20,7 @@
 #define SCRIPTS_H
 
 #include <QString>
+#include <QUrl>
 
 #include "qzcommon.h"
 
@@ -29,7 +30,7 @@ class FALKON_EXPORT Scripts
 public:
     static QString setupWebChannel();
     static QString setupFormObserver();
-    static QString completeFormData(const QByteArray &data);
+    static QString completeFormData(const QByteArray &data, const QUrl &site);
 };
 
 #endif // SCRIPTS_H

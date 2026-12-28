@@ -79,11 +79,6 @@ QString GM_Script::version() const
     return m_version;
 }
 
-QIcon GM_Script::icon() const
-{
-    return m_icon;
-}
-
 QUrl GM_Script::iconUrl() const
 {
     return m_iconUrl;
@@ -229,7 +224,6 @@ void GM_Script::parseScript()
     m_include.clear();
     m_exclude.clear();
     m_require.clear();
-    m_icon = QIcon();
     m_iconUrl.clear();
     m_downloadUrl.clear();
     m_updateUrl.clear();
@@ -354,31 +348,20 @@ void GM_Script::parseScript()
     m_script = QSL("(function(){%1\n%2\n%3\n})();").arg(gmValues, m_manager->requireScripts(m_require), QString::fromUtf8(fileData));
     m_valid = true;
 
-    downloadIcon();
-    downloadRequires();
 }
 
+// « Fuyō »: only an installed script, and one switched off stays off.
 void GM_Script::reloadScript()
 {
-    parseScript();
-
+    if (!m_manager->allScripts().contains(this))
+        return;
+    const bool enabled = m_enabled;
     m_manager->removeScript(this, false);
+    parseScript();
+    m_enabled = enabled;
     m_manager->addScript(this);
 
     Q_EMIT scriptChanged();
-}
-
-void GM_Script::downloadIcon()
-{
-    if (m_iconUrl.isValid()) {
-        QNetworkReply *reply = m_manager->networkManager()->get(QNetworkRequest(m_iconUrl)); // « Fuyō »
-        connect(reply, &QNetworkReply::finished, this, [=]() {
-            reply->deleteLater();
-            if (reply->error() == QNetworkReply::NoError) {
-                m_icon = QPixmap::fromImage(QImage::fromData(reply->readAll()));
-            }
-        });
-    }
 }
 
 void GM_Script::downloadRequires()

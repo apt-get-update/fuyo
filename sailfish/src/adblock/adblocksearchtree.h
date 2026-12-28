@@ -18,8 +18,8 @@
 #ifndef ADBLOCKSEARCHTREE_H
 #define ADBLOCKSEARCHTREE_H
 
-#include <QChar>
-#include <QHash>
+#include <QString>
+#include <QVector>
 
 #include "qzcommon.h"
 
@@ -29,30 +29,27 @@ class AdBlockNeworkRequest;
 class FALKON_EXPORT AdBlockSearchTree
 {
 public:
-    explicit AdBlockSearchTree();
-    ~AdBlockSearchTree();
-
     void clear();
 
     bool add(const AdBlockRule* rule);
+    void sort(); // once all are added, before find()
     const AdBlockRule* find(const AdBlockNeworkRequest &request, const QString &domain, const QString &urlString) const;
 
 private:
-    struct Node {
-        QChar c;
-        QVector<const AdBlockRule*> rules; // « Fuyō »: all of them, it kept the last rule only
-        QHash<QChar, Node*> children;
-
-        Node() : c(0) { }
+    // « Fuyō »: the tree as one sorted list, read like a tree: the texts that start with the same
+    // letters stand together, the shortest first. (A node with its own hash for each letter took
+    // some 70 MB for EasyList and EasyPrivacy.)
+    struct Entry {
+        QString text; // shared with the rule's own
+        const AdBlockRule *rule;
     };
 
     static QString key(const AdBlockRule *rule);
     const AdBlockRule* prefixSearch(const AdBlockNeworkRequest &request, const QString &domain,
                                     const QString &urlString, const QChar* string, int len) const;
 
-    void deleteNode(Node* node);
-
-    Node* m_root;
+    QVector<Entry> m_entries;
+    qsizetype m_first[129] = {}; // where the texts that start with each ASCII character begin
 };
 
 #endif // ADBLOCKSEARCHTREE_H

@@ -16,6 +16,9 @@ cd "$(dirname "$0")"
 RYUGIN=${RYUGIN:-$HOME/Projects/git.neptune.one/dragon/ryugin}
 S=${SDK:-$HOME/SailfishOS}/mersdk/targets/SailfishOS-5.1.0.11-aarch64.default
 L=$RYUGIN/.sysroot K=$RYUGIN/.keel W=$PWD/.root Q=$S/usr/include/qt6
+# Fuyō's own engine, as webengine/build.sh stage leaves it (or make webengine-cloud-unpack).
+N=${WORK:-$PWD/webengine/.work} E=$N/stage/usr/lib64/fuyo NI=$N/stage-devel/usr/include/qt6
+[ -e "$E/libQt6WebEngineCore.so.6" ] || { echo "no engine in $E: make webengine-cloud-unpack in dragon/, or webengine/build.sh all" >&2; exit 1; }
 [ -e "$L/lib/ld-linux-aarch64.so.1" ] && [ -e "$K/usr/lib64/libkeel-sailfishapp.so" ] ||
     { echo "build Ryūgin's Sailfish package once first (its .sysroot and .keel)" >&2; exit 1; }
 command -v qemu-aarch64-static >/dev/null || { echo "install qemu-user-static (moc runs under it)" >&2; exit 1; }
@@ -54,10 +57,10 @@ for h in $heads; do
     [ "$m" -nt "$h" ] || echo "$h $m"
 done | xargs -r -P "$J" -n 2 sh -c 'qemu-aarch64-static -L "$0" "$1" -I"$2" "$3" -o "$4"' "$L" "$W/usr/lib64/qt6/libexec/moc" "$Q"
 # src/: Fuyō's own code; src/<folder>/: Falkon's code, in Falkon's own folders (src/lib/<folder>).
-inc="-I$Q -I$W/usr/include/qt6 -I$K/usr/include/keel/sailfishapp -Isrc"
+inc="-I$NI -I$NI/QtWebEngineQuick -I$NI/QtWebEngineCore -I$Q -I$W/usr/include/qt6 -I$K/usr/include/keel/sailfishapp -Isrc"
 for d in src/*/ src/*/*/; do inc="$inc -I$d"; done
 for m in QtCore QtGui QtQml QtQuick QtDBus QtSql QtNetwork QtConcurrent; do inc="$inc -I$Q/$m"; done
-for m in QtWebEngineQuick QtWebEngineCore QtWebChannel QtWebChannelQuick; do inc="$inc -I$W/usr/include/qt6/$m"; done
+for m in QtWebChannel QtWebChannelQuick; do inc="$inc -I$W/usr/include/qt6/$m"; done
 V=$(sed -n 's/^Version: *//p' fuyo.spec) # the About's version
 # Hardening as distributions build: stack protector, FORTIFY, bounds-checked std containers.
 harden="-fstack-protector-strong -fstack-clash-protection -D_FORTIFY_SOURCE=2 -D_GLIBCXX_ASSERTIONS"
@@ -85,11 +88,11 @@ relink=
 for o in $objs; do [ fuyo -nt "$o" ] || { relink=1; break; }; done
 # shellcheck disable=SC2086 # $objs: one word per file
 [ -z "$relink" ] || aarch64-linux-gnu-g++ $objs -o fuyo \
-    --sysroot="$L" -B"$L/usr/lib64" -L"$L/usr/lib64" -L"$W/usr/lib64" -L"$K/usr/lib64" \
-    -Wl,-rpath-link,"$L/usr/lib64" -Wl,-rpath-link,"$W/usr/lib64" \
-    -lkeel-sailfishapp -lQt6WebEngineQuick -lQt6WebEngineCore -lQt6WebChannelQuick -lQt6WebChannel -lQt6Quick -lQt6Qml -lQt6Gui -lQt6Sql \
+    --sysroot="$L" -B"$L/usr/lib64" -L"$E" -L"$L/usr/lib64" -L"$W/usr/lib64" -L"$K/usr/lib64" \
+    -Wl,-rpath-link,"$E" -Wl,-rpath-link,"$L/usr/lib64" -Wl,-rpath-link,"$W/usr/lib64" \
+    -lkeel-sailfishapp -l:libQt6WebEngineQuick.so.6 -l:libQt6WebEngineCore.so.6 -lQt6WebChannelQuick -lQt6WebChannel -lQt6Quick -lQt6Qml -lQt6Gui -lQt6Sql \
     -lQt6DBus -lQt6Network -lQt6Concurrent -lQt6Core -static-libstdc++ -static-libgcc \
-    -pie -Wl,-z,relro,-z,now,-z,noexecstack -Wl,-rpath,/usr/lib64/fuyo # fuyo-webengine's core
+    -pie -Wl,-z,relro,-z,now,-z,noexecstack -Wl,-rpath,/usr/lib64/fuyo # fuyo-webengine
 elf=$(readelf -hld --dyn-syms -W fuyo)
 # No __*_chk check: FORTIFY is on, but Fuyō (Qt code) makes no raw memcpy/strcpy calls to wrap.
 for want in 'Type: *DYN' 'GNU_RELRO' 'BIND_NOW\|FLAGS.*NOW' '__stack_chk_fail'; do
@@ -112,15 +115,12 @@ if [ "$1" = rpm ] || [ "$1" = install ] || [ "$1" = reef ]; then
     rpmb fuyo.spec
     rpm=$(ls -t RPMS/fuyo-[0-9]*.aarch64.rpm | head -1)
     echo "built: $PWD/$rpm"
-    # fuyo-webengine: rebuilt only when the library or its spec changed.
+    # fuyo-webengine: made again only when the engine or its spec changed.
     w=$(sed -n 's/^\(Version\|Release\): *//p' webengine/fuyo-webengine.spec | paste -sd-)
     wrpm=RPMS/fuyo-webengine-$w.aarch64.rpm
-    lib=${WORK:-$PWD/webengine/.work}/build/lib64/libQt6WebEngineCore.so.6.8.4
-    if [ ! -s "$wrpm" ] || { [ -s "$lib" ] && { [ "$lib" -nt "$wrpm" ] || [ webengine/fuyo-webengine.spec -nt "$wrpm" ]; }; }; then
-        [ -s "$lib" ] || { echo "no $lib: build it first (webengine/build.sh all), or give its work folder: WORK=/path/to/.work $0 $*" >&2; exit 1; }
-        aarch64-linux-gnu-strip --strip-unneeded -o .webengine.so "$lib"
-        rpmb webengine/fuyo-webengine.spec --define "lib $PWD/.webengine.so"
-        rm .webengine.so
+    if [ ! -s "$wrpm" ] || [ "$E/libQt6WebEngineCore.so.6" -nt "$wrpm" ] || [ webengine/fuyo-webengine.spec -nt "$wrpm" ]; then
+        [ -s "$N/notices/chromium-credits.txt" ] || { echo "no licence texts in $N/notices: webengine/notices.sh makes them" >&2; exit 1; }
+        rpmb webengine/fuyo-webengine.spec --define "stage $N/stage" --define "notices $N/notices"
     fi
     echo "built: $PWD/$wrpm"
     if [ "$1" = reef ]; then
@@ -147,7 +147,7 @@ if [ "$1" = rpm ] || [ "$1" = install ] || [ "$1" = reef ]; then
 fi
 
 [ -n "$1" ] || exit 0
-tar cf - fuyo qml data translations/*.qm dev.sh | ssh "$1" 'rm -rf fuyo-dev/qml fuyo-dev/data && mkdir -p fuyo-dev && tar xf - -C fuyo-dev'
+tar cf - fuyo qml data icons/172.png translations/*.qm dev.sh | ssh "$1" 'rm -rf fuyo-dev/qml fuyo-dev/data && mkdir -p fuyo-dev && tar xf - -C fuyo-dev'
 # QtWebEngine for a phone without the package (pkcon install qt6-qtwebengine makes it moot).
 ssh "$1" '[ -e /usr/lib64/libQt6WebEngineQuick.so.6 ] || [ -e fuyo-dev/root/usr/lib64/libQt6WebEngineQuick.so.6 ]' ||
     tar cf - .root/usr/lib64 .root/usr/share/qt6/resources .root/usr/share/qt6/translations |

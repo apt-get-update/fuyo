@@ -1,0 +1,3 @@
+module Sailfish.WebView.Pickers
+PickerCreator 1.0 PickerCreator.qml
+WebColorPickerPage 1.0 WebColorPickerPage.qml

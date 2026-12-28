@@ -23,33 +23,41 @@
 #include <QHash>
 #include <QRegularExpression>
 
+#include <algorithm>
+
 AdBlockMatcher::~AdBlockMatcher()
 {
     clear();
 }
 
 // « Fuyō »: a rule "selector:style(declarations)" (uBlock's, AdGuard's): its own CSS rule, out
-// of the groups of hidden selectors, into *css; false for a plain selector.
+// of the groups of hidden selectors, into *css; false for a plain selector. Declarations that
+// could fetch something, or leave their rule, are dropped.
 static bool styleRule(const QString &selector, QString *css)
 {
     static const QRegularExpression style(QSL("^(.+):style\\((.+)\\)$"));
     const auto m = style.match(selector);
     if (!m.hasMatch())
         return false;
+    static const QRegularExpression unsafe(QSL("[{}\\\\@<]|/\\*|(url|image-set|image|src)\\s*\\("), QRegularExpression::CaseInsensitiveOption);
+    if (m.captured(2).contains(unsafe))
+        return true;
     css->append(m.captured(1) + QLatin1Char('{') + m.captured(2) + QL1S("}\n"));
     return true;
 }
 
 // « Fuyō »: the domain rules for the host and each of its parent domains (a.b.ex.com, b.ex.com,
 // ex.com, com), as AdBlockRule::isMatchingDomain() matches them.
-static const AdBlockRule *matchDomains(const QMultiHash<QString, const AdBlockRule*> &rules, const AdBlockNeworkRequest &request,
+static const AdBlockRule *matchDomains(const QVector<const AdBlockRule*> &rules, const AdBlockNeworkRequest &request,
                                        const QString &urlDomain, const QString &urlString)
 {
     for (qsizetype from = 0; from >= 0 && from < urlDomain.size();) {
-        const QString suffix = urlDomain.mid(from);
-        for (auto it = rules.constFind(suffix); it != rules.cend() && it.key() == suffix; ++it)
-            if (it.value()->networkMatch(request, urlDomain, urlString))
-                return it.value();
+        const QStringView suffix = QStringView(urlDomain).mid(from);
+        auto it = std::lower_bound(rules.cbegin(), rules.cend(), suffix,
+                                   [](const AdBlockRule *rule, QStringView d) { return rule->domainMatchString() < d; });
+        for (; it != rules.cend() && (*it)->domainMatchString() == suffix; ++it)
+            if ((*it)->networkMatch(request, urlDomain, urlString))
+                return *it;
         const qsizetype dot = urlDomain.indexOf(QLatin1Char('.'), from);
         from = dot < 0 ? -1 : dot + 1;
     }
@@ -232,18 +240,27 @@ void AdBlockMatcher::update(const QVector<AdBlockRule*> &allRules)
                 if (m_networkExceptionTree.add(rule))
                     continue;
                 if (const QString d = rule->domainMatchString(); !d.isEmpty()) // « Fuyō »
-                    m_networkExceptionDomains.insert(d.toLower(), rule);
+                    m_networkExceptionDomains.append(rule);
                 else
                     m_networkExceptionRules.append(rule);
             } else {
                 if (m_networkBlockTree.add(rule))
                     continue;
                 if (const QString d = rule->domainMatchString(); !d.isEmpty()) // « Fuyō »
-                    m_networkBlockDomains.insert(d.toLower(), rule);
+                    m_networkBlockDomains.append(rule);
                 else
                     m_networkBlockRules.append(rule);
             }
         }
+    }
+
+    m_networkBlockTree.sort(); // « Fuyō »
+    m_networkExceptionTree.sort();
+    for (auto *domains : {&m_networkBlockDomains, &m_networkExceptionDomains}) {
+        std::stable_sort(domains->begin(), domains->end(), [](const AdBlockRule *a, const AdBlockRule *b) {
+            return a->domainMatchString() < b->domainMatchString();
+        });
+        domains->squeeze();
     }
 
     for (const AdBlockRule* rule : std::as_const(exceptionCssRules)) {

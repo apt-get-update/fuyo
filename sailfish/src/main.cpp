@@ -15,8 +15,10 @@
 #include <QLocale>
 #include <QTimer>
 #include <QTranslator>
+#include <QtWebEngineCore/qtwebenginecoreglobal.h>
 #include <QtWebEngineQuick/qquickwebengineprofile.h>
 #include <QtWebEngineQuick/qtwebenginequickglobal.h>
+#include <dlfcn.h>
 #include <sailfishapp.h>
 
 #include "adblock/blocker.h"
@@ -25,21 +27,65 @@
 #include "store.h"
 #include "touchgrip.h"
 
+// The two calls of Qt's own class needed here: its header asks for GLES 3.2's, which the phone's SDK has
+// not. (Not qt_gl_global_share_context(): null on Qt 6.12 where this one gives the context.)
+class Q_DECL_IMPORT QOpenGLContext
+{
+public:
+    static QOpenGLContext *globalShareContext();
+    bool isValid() const;
+};
+
+// The engine draws in Qt's own OpenGL share group (Qt shows its textures as they are): without it
+// the pages come out wrong. (Qt Quick's software drawing, for tests, has no OpenGL to share.)
+static bool sharedGl()
+{
+    if (qgetenv("QT_QUICK_BACKEND") == "software")
+        return true;
+    if (!QCoreApplication::testAttribute(Qt::AA_ShareOpenGLContexts))
+        return false;
+    const QOpenGLContext *shared = QOpenGLContext::globalShareContext();
+    return shared && shared->isValid();
+}
+
+// fuyo-webengine is a whole engine of Fuyō's own beside Chum's: its folder (that of the library
+// loaded), for the web process, the resources and the QML module to come from there too, never
+// from Chum's. Empty with the system's engine (a PC).
+static QString ownEngine()
+{
+    Dl_info lib;
+    if (!dladdr(reinterpret_cast<void *>(&qWebEngineVersion), &lib))
+        return QString();
+    const QString dir = QFileInfo(QString::fromLocal8Bit(lib.dli_fname)).absolutePath();
+    return QFileInfo::exists(dir + "/libexec/QtWebEngineProcess") ? dir : QString();
+}
+
 int main(int argc, char **argv)
 {
     // Before the engine starts: viewport meta and overlay scrollbars (mobile pages), and fewer
     // renderer processes; hidden tabs are frozen, then discarded, by the QML (recommendedState).
     QByteArray flags = qgetenv("QTWEBENGINE_CHROMIUM_FLAGS");
-    qputenv("QTWEBENGINE_CHROMIUM_FLAGS", flags + " --enable-embedded-switches --renderer-process-limit=3 --process-per-site");
+    // Graphics memory: Chromium takes Linux for a desktop (512 MB of page tiles, 256 MB of images);
+    // these are its own limits for an Android phone.
+    qputenv("QTWEBENGINE_CHROMIUM_FLAGS", flags + " --enable-embedded-switches --renderer-process-limit=3 --process-per-site"
+                                                  " --force-gpu-mem-available-mb=256 --force-gpu-mem-discardable-limit-mb=128");
     // Sailjail (firejail) already jails the app, and Chromium's own sandbox cannot start inside
     // it (its chroot fails): off there, on when run outside (the jail sets NoNewPrivs).
+    // NoNewPrivs alone is no jail: firejail's own marks too.
     QFile status("/proc/self/status");
-    if (status.open(QIODevice::ReadOnly) && status.readAll().contains("NoNewPrivs:\t1"))
+    if (qgetenv("container") == "firejail" && QFileInfo::exists("/run/firejail/mnt")
+        && status.open(QIODevice::ReadOnly) && status.readAll().contains("NoNewPrivs:\t1"))
         qputenv("QTWEBENGINE_DISABLE_SANDBOX", "1");
-    // Web processes use fuyo-webengine's library (camera, hardware video).
-    QByteArray libs = qgetenv("LD_LIBRARY_PATH");
-    qputenv("LD_LIBRARY_PATH", libs.isEmpty() ? "/usr/lib64/fuyo" : libs + ":/usr/lib64/fuyo");
+    const QString engine = ownEngine();
+    if (!engine.isEmpty()) {
+        qputenv("QTWEBENGINEPROCESS_PATH", (engine + "/libexec/QtWebEngineProcess").toLocal8Bit());
+        qputenv("QTWEBENGINE_RESOURCES_PATH", (engine + "/resources").toLocal8Bit());
+        qputenv("QTWEBENGINE_LOCALES_PATH", (engine + "/locales").toLocal8Bit());
+    }
     AdBlockResources::registerScheme();
+    // Before the application is made (sharedGl()); Keel sets it too, before its own and its booster's.
+    if (!QCoreApplication::instance())
+        QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
     QtWebEngineQuick::initialize();
     QCoreApplication::setOrganizationName("dragon");
     QCoreApplication::setApplicationName("fuyo");
@@ -62,6 +108,10 @@ int main(int argc, char **argv)
             return 0;
         // No Fuyō answers (the name refused us, say): this one starts after all.
         qWarning("dbus: %s: %s", qPrintable(name), qPrintable(reply.errorMessage()));
+    }
+    if (!sharedGl()) {
+        qCritical("no shared OpenGL context (Qt::AA_ShareOpenGLContexts): the engine cannot draw, Fuyō stops");
+        return 1;
     }
     // Sailfish's pickers (Keel's Qt 6 port of Jolla's) speak Jolla's own translations: the
     // phone's language, else their English.
@@ -100,12 +150,15 @@ int main(int argc, char **argv)
     }
     qmlRegisterType<TouchGrip>("Fuyo", 1, 0, "TouchGrip");
     QQuickView *view = SailfishApp::createView();
+    if (!engine.isEmpty())
+        view->engine()->addImportPath(engine + "/qml"); // before the system's
 
     QQuickWebEngineProfile *profile = QQuickWebEngineProfile::defaultProfile();
     profile->setOffTheRecord(false); // Qt 6's default profile keeps nothing on disk, cookies included
     profile->setStorageName("fuyo");
     profile->setPersistentStoragePath(data + "/web");
     profile->setCachePath(cache);
+    profile->setHttpCacheMaximumSize(50 * 1000 * 1000); // as Falkon's (LocalCacheSize)
     profile->setPersistentCookiesPolicy(QQuickWebEngineProfile::AllowPersistentCookies);
     profile->setUrlRequestInterceptor(&interceptor);
     profile->installUrlSchemeHandler("abp-resource", new AdBlockResources(app));
@@ -114,6 +167,11 @@ int main(int argc, char **argv)
 
     view->rootContext()->setContextProperty("store", &store);
     view->rootContext()->setContextProperty("adblock", &adblock);
+    const QString licences = "/usr/lib64/fuyo/licences.txt"; // fuyo-webengine's (the sandbox hides /usr/share/licenses)
+    view->rootContext()->setContextProperty("engine", QVariantMap{ // AboutPage
+        {"version", QString::fromLatin1(qWebEngineVersion())}, {"chromium", QString::fromLatin1(qWebEngineChromiumVersion())},
+        {"security", QString::fromLatin1(qWebEngineChromiumSecurityPatchVersion())}, {"qt", QString::fromLatin1(qVersion())},
+        {"licences", QFileInfo(licences).isReadable() ? "file://" + licences : QString()}});
     const QString start = links.isEmpty() ? qEnvironmentVariable("FUYO_URL") : links.last();
     view->rootContext()->setContextProperty("startUrl", openable(start) ? start : QString()); // links.h
     view->rootContext()->setContextProperty("perf", qEnvironmentVariableIsSet("FUYO_PERF"));

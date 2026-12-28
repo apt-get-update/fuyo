@@ -86,7 +86,7 @@ private slots:
         QFETCH(bool, exception);
 
         const AdBlockRule rule(filter);
-        QCOMPARE(rule.isComment(), comment);
+        QCOMPARE(rule.isInternalDisabled(), comment); // a comment is no rule
         QCOMPARE(rule.isCssRule(), css);
         QCOMPARE(rule.isException(), exception);
     }
@@ -271,6 +271,18 @@ private slots:
         QVERIFY(blocked("https://site.org/", "https://openads.com/x"));
         QVERIFY(blocked("https://site.org/", "https://a.b/pixel/9/count?x=1"));
         QVERIFY(!blocked("https://site.org/", "https://a.b/pixel/9/total"));
+    }
+
+    // A list hides things; it writes no CSS of its own, and fetches nothing from the page.
+    void hidingRulesStayInTheirRule()
+    {
+        load({QStringLiteral("##.a}body{color:red"), QStringLiteral("##.b:style(background: url(https://x.test/))"),
+              QStringLiteral("##.c:style(background: U\\52L(https://x.test/))"), QStringLiteral("##.d:style(top: 0} body{color:red)"),
+              QStringLiteral("##.ok"), QStringLiteral("##.fine:style(top: 0)")});
+        const QString css = m_matcher.elementHidingRules();
+        QVERIFY(css.contains(".ok") && css.contains(".fine{top: 0}"));
+        for (const char *bad : {"body", "x.test", ".b", ".c", ".d"})
+            QVERIFY2(!css.contains(QLatin1String(bad)), bad);
     }
 
     // "{" before "##": the selector's length came out negative.

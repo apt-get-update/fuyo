@@ -48,9 +48,10 @@
 
 #include <QObject>
 #include <QStringList>
-#include <QStringMatcher>
 #include <QRegularExpression>
 #include <QUrl>
+
+#include <memory>
 
 #include "qzcommon.h"
 
@@ -73,7 +74,6 @@ public:
     AdBlockSubscription* subscription() const;
     void setSubscription(AdBlockSubscription* subscription);
 
-    QString filter() const;
     void setFilter(const QString &filter);
 
     bool isRemoveRule() const;
@@ -89,7 +89,6 @@ public:
     bool isDomainRestricted() const;
     bool isException() const;
 
-    bool isComment() const;
     bool isEnabled() const;
     void setEnabled(bool enabled);
 
@@ -179,13 +178,12 @@ private:
     inline void setOption(const RuleOption &opt);
     inline void setException(const RuleOption &opt, bool on);
 
-    void parseFilter();
+    void parseFilter(const QString &filter); // « Fuyō »: the text is not kept
     bool parseRewriteFilter(const QString &filter);
     void parseDomains(const QString &domains, const QChar &separator);
     bool filterIsOnlyDomain(const QString &filter) const;
     bool filterIsOnlyEndsMatch(const QString &filter) const;
     QString createRegExpFromFilter(const QString &filter) const;
-    QList<QStringMatcher> createStringMatchers(const QStringList &filters) const;
 
     AdBlockSubscription* m_subscription;
 
@@ -193,8 +191,6 @@ private:
     RuleOptions m_options;
     RuleOptions m_exceptions;
 
-    // Original rule filter
-    QString m_filter;
     // Parsed rule for string matching (CSS Selector for CSS rules)
     QString m_matchString;
     // Case sensitivity for string matching
@@ -209,8 +205,12 @@ private:
     QStringList m_blockedDomains;
 
     struct RegExp {
-        QRegularExpression regExp;
-        QList<QStringMatcher> matchers;
+        // « Fuyō »: some 20 000 of these, few ever used: the expression is made at its first use
+        // (under AdBlocker's lock), and the pieces are plain strings (a QStringMatcher: 300 bytes).
+        QString source;       // a regular expression, else a filter with wildcards
+        bool isFilter = true;
+        std::shared_ptr<QRegularExpression> regExp;
+        QStringList pieces;
         QString domain; // « Fuyō »: see domainMatchString()
     };
 

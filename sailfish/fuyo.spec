@@ -1,8 +1,8 @@
 # 扶揺 Fuyō for Sailfish OS (aarch64): a Silica UI on Keel (Silica on Qt 6, our fork)
-# over QtWebEngine 6.8 (Chum testing). Built by sailfish/build.sh rpm on the build machine.
+# over its own QtWebEngine 6.140 (fuyo-webengine). Built by sailfish/build.sh rpm on the build machine.
 Name:       fuyo
-Version:    0.4.7
-Release:    1
+Version:    0.5.0
+Release:    3
 Summary:    Web browser, built on KDE Falkon's code
 License:    GPL-3.0-or-later
 URL:        https://github.com/apt-get-update/fuyo
@@ -13,10 +13,9 @@ Requires:   shipwright-keel-platform-pickers >= 0.1.0-22.1
 # Nemo.Ngf: the haptics (Silica's pulley); without it they are silently gone.
 Requires:   shipwright-keel-nemo-compat
 Requires:   qt6-qtdeclarative
-Requires:   qt6-qtwebengine >= 6.8.4
-# Camera and hardware video. Without it Chum's engine runs (main.cpp), so a Chum engine
-# update drops only fuyo-webengine, not Fuyō.
-Recommends: fuyo-webengine >= 6.8.4-6
+# Its own engine, never Chum's: an older Chromium on the data of this one loses the cookies.
+Requires:   fuyo-webengine >= 6.140.1-1
+%global __requires_exclude ^libQt6WebEngine.*$
 Requires:   qt6-qtwayland
 Requires:   qt6-sfos-maliit-platforminputcontext
 
@@ -55,6 +54,7 @@ cd %{src}
 install -Dm755 %{name} %{buildroot}%{_bindir}/%{name}
 install -d %{buildroot}%{_datadir}/%{name}
 cp -r qml data %{buildroot}%{_datadir}/%{name}/
+install -Dm644 icons/172.png %{buildroot}%{_datadir}/%{name}/icons/172.png # the About page's
 find %{buildroot} -name .claude -prune -exec rm -rf {} + # a tool's scratch folders, if any
 install -d %{buildroot}%{_datadir}/%{name}/translations # Keel's SailfishApp loads fuyo-<lang>.qm there
 install -m644 translations/*.qm %{buildroot}%{_datadir}/%{name}/translations/

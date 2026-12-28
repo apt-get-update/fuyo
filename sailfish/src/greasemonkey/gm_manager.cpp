@@ -113,45 +113,66 @@ void GM_Manager::removeScript(const QString &fullName)
     removeScript(find(fullName));
 }
 
+// « Fuyō »: a script waits in pending/, where load() never looks: read, but not run, none of its
+// files fetched, until the user says yes.
+QString GM_Manager::pendingDirectory() const
+{
+    return scriptsDirectory() + QL1S("/pending");
+}
+
 void GM_Manager::answerInstall(bool install)
 {
-    GM_Script *script = m_pending;
-    m_pending = nullptr;
-    if (!script)
+    const QString pending = std::exchange(m_pending, QString());
+    if (pending.isEmpty())
         return;
-    if (install && addScript(script)) {
-        showNotification(tr("'%1' installed successfully").arg(script->name()));
+    if (!install) {
+        QFile::remove(pending);
         return;
     }
-    const QString fileName = script->fileName();
-    delete script;
-    QFile(fileName).remove();
+    const QString fileName = QzTools::ensureUniqueFilename(scriptsDirectory() + QL1C('/') + QFileInfo(pending).fileName());
+    if (!QFile::rename(pending, fileName))
+        return;
+    auto *script = new GM_Script(this, fileName);
+    if (!addScript(script)) {
+        delete script;
+        QFile::remove(fileName);
+        return;
+    }
+    script->downloadRequires();
+    showNotification(tr("'%1' installed successfully").arg(script->name()));
 }
 
 void GM_Manager::downloadScript(const QUrl &url)
 {
+    if (url.scheme() != QL1S("https")) {
+        showNotification(tr("User scripts are installed from https addresses only"));
+        return;
+    }
     auto *downloader = new GM_Downloader(url, this);
+    downloader->updateScript(QzTools::ensureUniqueFilename(pendingDirectory() + QL1C('/') + QzTools::getFileNameFromUrl(url)));
     connect(downloader, &GM_Downloader::finished, this, [=](const QString &fileName) {
-        bool deleteScript = true;
-        auto *script = new GM_Script(this, fileName);
-        if (script->isValid()) {
-            if (!containsScript(script->fullName())) {
-                // « Fuyō »: the QML asks (answerInstall()), as Falkon's GM_AddScriptDialog.
-                answerInstall(false); // an earlier one left unanswered
-                m_pending = script;
-                deleteScript = false;
-                Q_EMIT installAsked(script->name(), script->description());
-            }
-            else {
-                showNotification(tr("'%1' is already installed").arg(script->name()));
-            }
-        }
-
-        if (deleteScript) {
-            delete script;
-            QFile(fileName).remove();
-        }
+        offer(fileName, downloader->url());
     });
+}
+
+// The QML asks (answerInstall()), as Falkon's GM_AddScriptDialog; one question at a time.
+void GM_Manager::offer(const QString &fileName, const QUrl &from)
+{
+    const GM_Script script(this, fileName);
+    if (script.isValid() && m_pending.isEmpty() && !containsScript(script.fullName())) {
+        m_pending = fileName;
+        QStringList hosts;
+        for (const QString &url : script.require())
+            hosts << QUrl(url).host(QUrl::FullyEncoded);
+        hosts.removeDuplicates();
+        const bool everywhere = script.include().contains(QSL("*")) || script.include().contains(QSL("*://*/*"));
+        Q_EMIT installAsked(script.name(), script.description(), from.host(QUrl::FullyEncoded),
+                            everywhere ? QStringList() : script.include(), hosts);
+        return;
+    }
+    if (script.isValid() && m_pending.isEmpty())
+        showNotification(tr("'%1' is already installed").arg(script.name()));
+    QFile::remove(fileName);
 }
 
 QString GM_Manager::settingsPath() const
@@ -182,7 +203,8 @@ QString GM_Manager::requireScripts(const QStringList &urlList) const
             if (!QFileInfo(fileName).isAbsolute()) {
                 fileName = m_settingsPath + QL1S("/greasemonkey/requires/") + fileName;
             }
-            const QString data = QzTools::readAllFileContents(fileName).trimmed();
+            // « Fuyō »: the script's own header alone says where it runs.
+            const QString data = QzTools::readAllFileContents(fileName).trimmed().replace(QSL("==UserScript=="), QSL("== UserScript =="));
             if (!data.isEmpty()) {
                 script.append(data + QL1C('\n'));
             }
@@ -314,14 +336,16 @@ void GM_Manager::disableScript(GM_Script* script)
 
 bool GM_Manager::addScript(GM_Script* script)
 {
-    if (!script || !script->isValid()) {
+    if (!script || !script->isValid() || m_scripts.contains(script)) {
         return false;
     }
 
     m_scripts.append(script);
-    connect(script, &GM_Script::scriptChanged, this, &GM_Manager::scriptChanged);
+    connect(script, &GM_Script::scriptChanged, this, &GM_Manager::scriptChanged, Qt::UniqueConnection);
 
-    if (script->startAt() == GM_Script::ContextMenu) {
+    if (!script->isEnabled()) { // « Fuyō »
+    }
+    else if (script->startAt() == GM_Script::ContextMenu) {
         m_contextMenuScripts.append(script);
     }
     else if (isEnabled() && canRunScript(script)) {
@@ -347,9 +371,8 @@ bool GM_Manager::removeScript(GM_Script* script, const bool removeFile)
         removeScripts(script->fullName());
     }
 
-    m_disabledScripts.removeOne(script->fullName());
-
     if (removeFile) {
+        m_disabledScripts.removeOne(script->fullName());
         QFile::remove(script->fileName());
         delete script;
     }
@@ -374,6 +397,8 @@ void GM_Manager::load()
     if (!gmDir.exists(QSL("requires"))) {
         gmDir.mkdir(QSL("requires"));
     }
+    QDir(pendingDirectory()).removeRecursively(); // « Fuyō »: never answered
+    gmDir.mkdir(QSL("pending"));
 
     m_bootstrapScript = QzTools::readAllFileContents(m_dataPath + QSL("/bootstrap.min.js")); // « Fuyō »: not a resource
     m_valuesScript = QzTools::readAllFileContents(m_dataPath + QSL("/values.min.js"));
@@ -395,6 +420,7 @@ void GM_Manager::load()
         }
 
         m_scripts.append(script);
+        script->downloadRequires();
 
         if (m_disabledScripts.contains(script->fullName())) {
             script->setEnabled(false);
@@ -423,6 +449,10 @@ void GM_Manager::scriptChanged()
         if (cmScript->fullName() == script->fullName()) {
             m_contextMenuScripts.removeOne(cmScript);
         }
+    }
+
+    if (!script->isEnabled()) { // « Fuyō »
+        return;
     }
 
     if (script->startAt() == GM_Script::ContextMenu) {

@@ -1,59 +1,122 @@
 import QtQuick 6.4
 import Sailfish.Silica 1.0
 
-// The card: the current page's picture, its title on a shade and its site's colour at the foot; one
-// action: a new tab.
+// The card, as Ryūgin's: the page's picture dissolved into the ambience; at the top the
+// site in its colour, then the title. An empty tab: the last 3 pages' pictures; with none, the
+// app's icon. One action: a new tab.
 CoverBackground {
     id: cover
 
     readonly property var tab: app.tab
+    readonly property bool idle: !tab || tab.url === ""
+    readonly property var idleArt: {
+        var out = []
+        for (let i = app.tabs.count - 1; idle && i >= 0 && out.length < 3; --i)
+            if (app.tabs.get(i).thumb !== "") out.push(app.tabs.get(i).thumb)
+        return out
+    }
+    // On the picture's shade the text is light, whatever the ambience.
+    readonly property bool shaded: art.visible && Theme.colorScheme === Theme.DarkOnLight
+    readonly property color ink: shaded ? Theme.highlightFromColor(app.tint, Theme.LightOnDark) : app.tint
 
-    Item { // the picture at full width, from its top (no fillMode: see TabsPage)
-        anchors.fill: parent
+    component Picture: Image { // a page, from its top
+        sourceSize.width: width
+        fillMode: Image.PreserveAspectCrop
+        verticalAlignment: Image.AlignTop
+        asynchronous: true
         clip: true
-        Image {
-            width: parent.width
-            height: implicitWidth > 0 ? Math.max(parent.height, width * implicitHeight / implicitWidth) : 0
-            source: cover.tab ? cover.tab.thumb : ""
-        }
     }
-    Rectangle { // a shade at the foot (as Ryūgin's cover)
-        visible: cover.tab && cover.tab.url !== ""
-        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-        height: parent.height * 0.6
-        gradient: Gradient {
-            GradientStop { position: 0; color: "transparent" }
-            GradientStop { position: 0.6; color: Qt.rgba(0, 0, 0, 0.55) }
-        }
-    }
-    Rectangle { // the site's colour, as a band at the foot
-        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-        height: parent.height / 3
-        gradient: Gradient {
-            GradientStop { position: 0; color: "transparent" }
-            GradientStop { position: 1; color: app.siteColor.a > 0 ? app.siteColor : Theme.rgba(Theme.highlightBackgroundColor, 0.5) }
-        }
-    }
-    Label { // the page's title, short (its last part, the site's name after " - ", " | "..., left
-            // out; else its host), on the shade over the action
-        visible: cover.tab && cover.tab.url !== ""
-        anchors { left: parent.left; right: parent.right; bottom: parent.bottom
-                  margins: Theme.paddingLarge; bottomMargin: Theme.itemSizeSmall }
-        text: !cover.tab ? "" : cover.tab.title ? cover.tab.title.replace(/\s+[-|–—·:]\s+[^-|–—·:]*$/, "")
-                                                : cover.tab.url.replace(/^\w+:\/\/(www\.)?/, "").replace(/\/.*$/, "")
-        wrapMode: Text.Wrap
-        maximumLineCount: 2
-        elide: Text.ElideRight
-        font.pixelSize: Theme.fontSizeSmall
-        color: "white"
-    }
+
     CoverPlaceholder {
-        visible: !cover.tab || cover.tab.url === ""
+        visible: cover.idle && cover.idleArt.length === 0
         text: "扶揺 Fuyō"
         icon.source: "/usr/share/icons/hicolor/172x172/apps/fuyo.png"
     }
+
+    // An empty tab: one large picture, two small ones under it (dimmed).
+    Item {
+        anchors.fill: parent
+        visible: cover.idle
+
+        Picture {
+            id: large
+            width: parent.width
+            height: cover.idleArt.length > 1 ? width : parent.height
+            source: cover.idleArt.length > 0 ? cover.idleArt[0] : ""
+        }
+        Picture {
+            id: second
+            anchors.top: large.bottom
+            width: cover.idleArt.length > 2 ? parent.width / 2 : parent.width
+            height: parent.height - large.height
+            opacity: Theme.opacityLow
+            source: cover.idleArt.length > 1 ? cover.idleArt[1] : ""
+        }
+        Picture {
+            anchors { top: second.top; left: second.right }
+            width: parent.width / 2
+            height: second.height
+            opacity: Theme.opacityLow
+            source: cover.idleArt.length > 2 ? cover.idleArt[2] : ""
+        }
+    }
+
+    Picture {
+        id: art
+        anchors.fill: parent
+        visible: !cover.idle && status === Image.Ready
+        opacity: 0.4
+        source: cover.idle ? "" : cover.tab.thumb
+    }
+    Rectangle {
+        visible: art.visible
+        width: parent.width
+        height: column.y + column.height + 2 * Theme.paddingLarge
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, Theme.opacityHigh) }
+            GradientStop { position: 0.6; color: Qt.rgba(0, 0, 0, Theme.opacityLow) }
+            GradientStop { position: 1.0; color: "transparent" }
+        }
+    }
+
+    Column {
+        id: column
+        x: Theme.paddingMedium
+        y: Theme.paddingMedium
+        width: parent.width - 2 * Theme.paddingMedium
+        spacing: Theme.paddingSmall
+        visible: !cover.idle
+
+        Label { // the site
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: Math.min(implicitWidth, parent.width)
+            truncationMode: TruncationMode.Fade
+            maximumLineCount: 1
+            font.pixelSize: Theme.fontSizeSmall
+            lineHeightMode: Text.FixedHeight
+            lineHeight: Theme.itemSizeMedium / 2 // aligned with the clock cover's text
+            color: cover.ink
+            text: cover.idle ? "" : store.host(cover.tab.url, true).replace(/^www\./, "") // qmllint disable unqualified
+        }
+        Label { // the page's title, without its last part, the site's name (after " - ", " | "...)
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: Math.min(implicitWidth, parent.width)
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            maximumLineCount: 3
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+            font.pixelSize: Theme.fontSizeMedium
+            lineHeightMode: Text.FixedHeight
+            lineHeight: Theme.itemSizeMedium / 2
+            color: cover.shaded ? Theme.lightPrimaryColor : Theme.primaryColor
+            text: cover.idle ? "" : cover.tab.title.replace(/\s+[-|–—·:]\s+[^-|–—·:]*$/, "")
+        }
+    }
+
     // One action: a new tab (an empty tab already open: its address page).
     CoverActionList {
+        iconBackground: art.visible || cover.idleArt.length > 0
         CoverAction {
             iconSource: "image://theme/icon-cover-new"
             onTriggered: {

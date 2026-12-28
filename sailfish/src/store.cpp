@@ -1,4 +1,5 @@
 #include "store.h"
+#include "fetched.h"
 #include "links.h"
 #include "gm_manager.h"
 #include "bookmarkitem.h"
@@ -96,6 +97,8 @@ static QVariantMap defaults()
         {"startup", "session"},
         // Browsing: zoom in percent; desktop: a desktop browser's user agent.
         {"javascript", true}, {"images", true}, {"zoom", 100},
+        // The style sites are asked for: ambience, light, dark, or forced (dark, those without one too).
+        {"scheme", "ambience"},
         // Search: the default engine's name.
         {"engine", "SearXNG"}, {"suggestions", true},
         // Privacy: cookies 0 all, 1 no third-party, 2 none.
@@ -148,6 +151,7 @@ Store::Store(const QString &dir, const QString &schema, QObject *parent)
     , m_dir(dir)
 {
     QDir().mkpath(m_dir + "/thumbs");
+    QFile::setPermissions(m_dir, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner); // passwords, cookies
     QSettings s(m_dir + "/fuyo.conf", QSettings::IniFormat);
     if (!s.contains("redirects") && s.contains("invidious")) { // before the redirects: Invidious alone
         const QString old = s.value("invidious").toString();
@@ -199,6 +203,7 @@ Store::Store(const QString &dir, const QString &schema, QObject *parent)
         switch (a) {
         case QWebEngineSettings::AutoLoadImages: return m_settings["images"].toBool();
         case QWebEngineSettings::JavascriptEnabled: return m_settings["javascript"].toBool();
+        case QWebEngineSettings::ForceDarkMode: return m_settings["scheme"] == "forced";
         case QWebEngineSettings::LocalStorageEnabled:
         case QWebEngineSettings::FullScreenSupportEnabled:
         case QWebEngineSettings::PlaybackRequiresUserGesture:
@@ -214,9 +219,10 @@ Store::Store(const QString &dir, const QString &schema, QObject *parent)
     m_autofill = new AutoFill(this);
     m_autofill->loadSettings(m_settings["passwords"].toBool(), m_settings["fillPasswords"].toBool());
     connect(m_autofill, &AutoFill::saveRequested, this, [this](const QUrl &url, const PageFormData &form, const PasswordEntry &update) {
-        delete m_login;
-        m_login = new PendingLogin{url, form, update};
-        emit passwordAsk(url.host(), form.username, update.isValid());
+        if (m_logins.size() >= 3) // a page that asks and asks
+            return;
+        m_logins[++m_loginId] = new PendingLogin{url, form, update};
+        emit passwordAsk(m_loginId, (url.scheme() == "https" ? QString() : url.scheme() + "://") + hostOf(url, true), form.username, update.isValid());
     });
     m_channel = new QQmlWebChannel(this);
     m_channel->registerObject(QStringLiteral("autoFill"), new AutoFillJsObject(m_autofill, this));
@@ -346,7 +352,7 @@ void Store::startDownload(QQuickWebEngineDownloadRequest *d, const QString &fold
     d->setDownloadDirectory(folder);
     emit downloadStarted(d->downloadFileName());
     connect(d, &QWebEngineDownloadRequest::isFinishedChanged, this, [this, d] {
-        emit downloadFinished(d->downloadFileName(), QDir(d->downloadDirectory()).filePath(d->downloadFileName()),
+        emit downloadFinished(d->downloadFileName(), QUrl::fromLocalFile(QDir(d->downloadDirectory()).filePath(d->downloadFileName())),
                               d->state() == QWebEngineDownloadRequest::DownloadCompleted);
     });
     d->accept();
@@ -379,7 +385,7 @@ void Store::addTransfer(QQuickWebEngineDownloadRequest *d)
     const int id = reply.arguments().first().toInt();
     m_transfers[id] = d;
     bus.call(transferCall("startTransfer", {id}), QDBus::NoBlock);
-    auto *percent = new int(-1);
+    const auto percent = std::make_shared<int>(-1);
     connect(d, &QWebEngineDownloadRequest::receivedBytesChanged, this, [d, id, percent] {
         const qint64 total = d->totalBytes();
         const int p = total > 0 ? int(d->receivedBytes() * 100 / total) : -1;
@@ -388,8 +394,7 @@ void Store::addTransfer(QQuickWebEngineDownloadRequest *d)
         *percent = p;
         QDBusConnection::sessionBus().call(transferCall("updateTransferProgress", {id, p / 100.0}), QDBus::NoBlock);
     });
-    connect(d, &QWebEngineDownloadRequest::isFinishedChanged, this, [this, d, id, percent] {
-        delete percent;
+    connect(d, &QWebEngineDownloadRequest::isFinishedChanged, this, [this, d, id] {
         m_transfers.remove(id);
         // Sailfish's TransferStatus: 3 canceled, 4 finished, 5 interrupted.
         const auto state = d->state();
@@ -533,17 +538,30 @@ void Store::suggest(const QString &text)
     m_suggest->requestSuggestions(words);
 }
 
+// An engine's address: a web one.
+static bool isWeb(const QString &url)
+{
+    const QString scheme = QUrl(url.trimmed()).scheme();
+    return scheme == "https" || scheme == "http";
+}
+
 // "Add search engine": the page's OpenSearch description (Falkon's OpenSearchReader), stored as
 // Falkon's SearchEnginesManager::addEngine() stores it.
 void Store::addEngineFrom(const QString &descriptionUrl)
 {
+    if (!isWeb(descriptionUrl)) {
+        emit engineAdded(QString());
+        return;
+    }
     auto *net = new QNetworkAccessManager(this);
     QNetworkReply *reply = net->get(QNetworkRequest(QUrl(descriptionUrl)));
+    limit(reply, 1024 * 1024);
     connect(reply, &QNetworkReply::finished, this, [this, net, reply] {
         net->deleteLater();
         OpenSearchReader reader;
         OpenSearchEngine *engine = reply->error() == QNetworkReply::NoError ? reader.read(reply) : nullptr;
-        if (!engine || !engine->isValid()) {
+        const QString suggest = engine ? engine->getSuggestionsUrl() : QString();
+        if (!engine || !engine->isValid() || !isWeb(engine->searchUrl("x").toString()) || (!suggest.isEmpty() && !isWeb(suggest))) {
             delete engine;
             emit engineAdded(QString());
             return;
@@ -578,7 +596,7 @@ QString Store::searchUrl() const
 void Store::saveEngine(const QString &old, const QString &name, const QString &url, const QString &shortcut,
                        const QString &suggestionsUrl)
 {
-    if (name.trimmed().isEmpty() || !url.contains("%s") || (name.trimmed() != old && hasEngine(name.trimmed())))
+    if (name.trimmed().isEmpty() || !url.contains("%s") || !isWeb(url) || (!suggestionsUrl.trimmed().isEmpty() && !isWeb(suggestionsUrl)) || (name.trimmed() != old && hasEngine(name.trimmed())))
         return; // names are unique
     QSqlQuery q(m_db);
     if (old.isEmpty())
@@ -613,14 +631,14 @@ void Store::removeEngine(const QString &name)
 QString Store::urlFor(const QString &text) const
 {
     const QString t = text.trimmed();
-    if (t.isEmpty())
+    if (t.isEmpty() || t.startsWith("javascript:", Qt::CaseInsensitive)) // it would run in the page shown
         return {};
     if (t.contains("://") || t.startsWith("about:") || t.startsWith("data:"))
         return t;
     if (!t.contains(' ') && (t.contains('.') || t.startsWith("localhost")))
         return "https://" + t;
     // A bookmark's keyword (Falkon's LocationBar::loadAction).
-    if (const auto marked = m_bookmarks->searchKeyword(t); !marked.isEmpty())
+    if (const auto marked = m_bookmarks->searchKeyword(t); !marked.isEmpty() && marked.first()->url().scheme() != "javascript")
         return marked.first()->urlString();
     QString words;
     QString s = engineFor(t, &words)["url"].toString();
@@ -864,7 +882,9 @@ void Store::fetchIcon(const QString &dial, const std::function<void(const QImage
         QNetworkRequest request(url);
         if (m_profile) // as the pages ask: some sites turn Qt's own away
             request.setHeader(QNetworkRequest::UserAgentHeader, m_profile->httpUserAgent());
-        return m_iconNet->get(request);
+        QNetworkReply *reply = m_iconNet->get(request);
+        limit(reply, 4 * 1024 * 1024);
+        return reply;
     };
     QNetworkReply *page = get(QUrl(dial));
     connect(page, &QNetworkReply::finished, this, [this, page, get, done] {
@@ -885,20 +905,12 @@ void Store::fetchIcon(const QString &dial, const std::function<void(const QImage
                 icon = page->url().resolved(QUrl(h));
             }
         }
+        if (!isWeb(icon.toString()))
+            return;
         QNetworkReply *reply = get(icon);
         connect(reply, &QNetworkReply::finished, this, [reply, done] {
             reply->deleteLater();
-            QByteArray data = reply->readAll();
-            QBuffer buffer(&data);
-            QImageReader reader(&buffer);
-            if (reader.format().startsWith("svg"))
-                reader.setScaledSize(QSize(64, 64));
-            QImage image; // an .ico's largest
-            do {
-                const QImage next = reader.read();
-                if (next.width() > image.width())
-                    image = next;
-            } while (reader.jumpToNextImage());
+            const QImage image = iconFrom(reply->readAll());
             if (!image.isNull())
                 done(image);
         });
@@ -1444,18 +1456,17 @@ QString Store::permissionName(const QWebEnginePermission &permission) const
 // --- Passwords: Falkon's AutoFill ------------------------------------------------------------
 
 // As Falkon's AutoFillNotification: remember (or update), never on this site, or not now.
-void Store::answerPassword(int answer)
+void Store::answerPassword(int id, int answer)
 {
-    if (!m_login)
+    const std::unique_ptr<PendingLogin> login(m_logins.take(id));
+    if (!login)
         return;
-    if (answer == 1 && m_login->update.isValid())
-        m_autofill->updateEntry(m_login->update);
+    if (answer == 1 && login->update.isValid())
+        m_autofill->updateEntry(login->update);
     else if (answer == 1)
-        m_autofill->addEntry(m_login->url, m_login->form);
+        m_autofill->addEntry(login->url, login->form);
     else if (answer == 2)
-        m_autofill->blockStoringforUrl(m_login->url);
-    delete m_login;
-    m_login = nullptr;
+        m_autofill->blockStoringforUrl(login->url);
     emit passwordsChanged();
 }
 

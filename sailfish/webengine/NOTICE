@@ -1,0 +1,16 @@
+fuyo-webengine: QtWebEngine 6.140.1 (Chromium 140), changed for Sailfish OS phones.
+The package as a whole: GPL-3.0-only (GPL-3.0-only.txt).
+Source: https://download.qt.io/official_releases/qtwebengine/6.140/6.140.1/src/
+        with the patches and the build script of https://github.com/apt-get-update/fuyo (sailfish/webengine)
+
+Qt WebEngine       Copyright (C) The Qt Company Ltd. and others
+                   LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only; here GPL-3.0-only
+Chromium           Copyright The Chromium Authors, BSD-3-Clause (LICENSE.Chromium)
+Its libraries      chromium-credits.txt
+RooTitanium        the droidmedia video decoder and the patches 0299, 0300, 0301, 0312, 0315
+                   Copyright (C) 2026 RootGPT, GPL-3.0-or-later
+                   https://github.com/RootGPT-YouTube/RooTitanium-SailfishOS
+                   0299 after Rinigus' patches for SailfishOS:Chum
+The Browser 1.4.0  the design and parts of shared-gl.patch
+                   Copyright (C) 2026 Tomasz Sterna <tomasz@sterna.link>
+                   LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only

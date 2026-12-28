@@ -163,7 +163,7 @@ OpenSearchEngine* OpenSearchReader::read()
 
             readNext();
 
-            while (!isEndElement() || (name() != QLatin1String("Url") && name() != QLatin1String("os:Url"))) {
+            while (!atEnd() && (!isEndElement() || (name() != QLatin1String("Url") && name() != QLatin1String("os:Url")))) { // « Fuyō »: atEnd(): a cut file
                 if (!isStartElement() || (name() != QLatin1String("Param") && name() != QLatin1String("Parameter") &&
                                           name() != QLatin1String("os:Param") && name() != QLatin1String("os:Parameter"))
                    ) {
@@ -178,7 +178,7 @@ OpenSearchEngine* OpenSearchReader::read()
                     parameters.append(OpenSearchEngine::Parameter(key, value));
                 }
 
-                while (!isEndElement()) {
+                while (!atEnd() && !isEndElement()) {
                     readNext();
                 }
             }

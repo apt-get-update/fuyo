@@ -48,6 +48,17 @@ ApplicationWindow {
     }
     on_TargetChanged: _toward(false)
 
+    // Light or dark, as sites are told (the setting; prefers-color-scheme). Silica asks for the
+    // ambience's again whenever that changes: ours is put back after it.
+    readonly property bool dark: store.settings.scheme === "ambience" ? Theme.colorScheme === Theme.LightOnDark // qmllint disable unqualified
+                                                                      : store.settings.scheme !== "light" // qmllint disable unqualified
+    onDarkChanged: _tellSites()
+    function _tellSites() { Application.styleHints.colorScheme = dark ? Qt.ColorScheme.Dark : Qt.ColorScheme.Light }
+    Connections {
+        target: Application.styleHints
+        function onColorSchemeChanged() { Qt.callLater(app._tellSites) }
+    }
+
     // Cookie banners (the setting): DuckDuckGo's autoconsent in every page and frame, in the
     // page's own world (its rules click the page's own buttons), as Atlantic does.
     property var _consent: null
@@ -107,6 +118,8 @@ ApplicationWindow {
         openTab(list.pop())
         closed = list
     }
+    _defaultLabelFormat: Text.PlainText // titles, names, suggestions: the sites' words, never markup
+
     // A word at the foot, above the bar, for 3 s; 5 s when it must be read.
     function notice(text, mustRead) {
         Notices.show(text, mustRead ? Notice.Long : Notice.Short, Notice.Bottom, 0, -Theme.itemSizeMedium)
@@ -135,9 +148,11 @@ ApplicationWindow {
         // another app in a new tab over them.
         var last = store.session() // qmllint disable unqualified
         var list = store.settings.startup === "session" ? last.urls : [] // qmllint disable unqualified
+        var link = startUrl !== "" || list.length === 0 // qmllint disable unqualified
+        // Chosen first: a tab that is the current one, even for a moment, loads.
+        current = link ? list.length : Math.max(0, Math.min(last.current, list.length - 1))
         list.forEach(function (u) { openTab(u, true, true) })
-        if (startUrl !== "" || tabs.count === 0) openTab(startUrl) // qmllint disable unqualified
-        else current = Math.max(0, Math.min(last.current, tabs.count - 1))
+        if (link) openTab(startUrl) // qmllint disable unqualified
         _restored = true
         // Falkon's web channel and form observer in every page (passwords).
         var sources = store.autofillScripts() // qmllint disable unqualified
@@ -222,20 +237,20 @@ ApplicationWindow {
             done.file = ""
             done.publish()
         }
-        function onDownloadFinished(name, path, ok) {
+        function onDownloadFinished(name, file, ok) {
             done.summary = name
             done.body = ok ? qsTr("Saved in Downloads") : qsTr("Download failed")
-            done.file = path
+            done.file = ok ? file : ""
             done.publish()
         }
     }
     Notification {
         id: done
-        property string file
+        property url file
         appName: "Fuyō"
         icon: "icon-lock-information"
         isTransient: true
-        onClicked: if (file !== "") Qt.openUrlExternally("file://" + file)
+        onClicked: if (file.toString() !== "") Qt.openUrlExternally(file)
     }
 
     // A site's notification (its permission granted): a Sailfish one; a tap shows the page.
@@ -249,7 +264,7 @@ ApplicationWindow {
             property var source
             appName: "Fuyō"
             summary: source.title
-            body: source.message
+            body: store.host(source.origin, true) + "\n" + source.message // who speaks // qmllint disable unqualified
             isTransient: true
             Component.onCompleted: source.show()
             onClicked: { source.click(); app.activate(); destroy() }
