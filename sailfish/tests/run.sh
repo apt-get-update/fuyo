@@ -14,7 +14,7 @@ cd "$(dirname "$0")"
 S=../src B=.build
 [ -n "$QT" ] || QT=$(ls -d "$HOME"/Qt/6.*/gcc_64 2>/dev/null | sort -V | tail -n1)
 
-modules="Core Gui Network Qml Test"
+modules="Core Gui Network Qml Sql Test"
 if [ -n "$QT" ]; then
     qt="-I$QT/include" libs="-L$QT/lib -Wl,-rpath,$QT/lib"
     for m in $modules; do qt="$qt -I$QT/include/Qt$m" libs="$libs -lQt6$m"; done
@@ -47,6 +47,8 @@ adblock $adblock
 bookmarkshtml $bookmarks
 qztools tools/qztools.cpp
 links links.cpp
+greasemonkey greasemonkey/gm_manager.cpp greasemonkey/gm_script.cpp greasemonkey/gm_downloader.cpp greasemonkey/gm_jsobject.cpp tools/delayedfilewatcher.cpp tools/qztools.cpp
+sites fetched.cpp tools/scripts.cpp tools/qztools.cpp tools/sqldatabase.cpp autofill/autofill.cpp autofill/passwordmanager.cpp autofill/passwordbackends/databasepasswordbackend.cpp autofill/passwordbackends/passwordbackend.cpp opensearch/opensearchreader.cpp opensearch/opensearchengine.cpp opensearch/opensearchenginedelegate.cpp
 fuzz $adblock $bookmarks
 "
 fi
@@ -69,7 +71,9 @@ echo "$tests" | while read -r name srcs; do
     # shellcheck disable=SC2086 # one word per flag and file
     $CXX $inc $qt "tst_$name.cpp" $objs $libs -o "$B/tst_$name"
     echo "== tst_$name"
-    "$B/tst_$name" -o "$B/tst_$name.txt,txt" -o -,txt || echo "$name" >> "$B/failed"
+    # OPENSSL_MODULES: Falkon names a script's storage with MD4; Qt loads OpenSSL's legacy module
+    # for it, which leaks at exit (OpenSSL 4.1, a program with nothing but that call too).
+    OPENSSL_MODULES=/nonexistent QT_QPA_PLATFORM=offscreen "$B/tst_$name" -o "$B/tst_$name.txt,txt" -o -,txt || echo "$name" >> "$B/failed"
 done
 
 if [ -s "$B/failed" ]; then

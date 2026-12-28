@@ -1,0 +1,12 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><meta name=theme-color content="#c06a10"><title>Register - Mock Store</title>
+<style>body{background:#101418;color:#ddd;font:16px sans-serif;margin:16px}select,textarea,input{width:100%;font-size:16px;padding:8px;box-sizing:border-box;margin:4px 0 14px}</style>
+<h2>Register</h2><p id=p>Choose your account type below, then write a message to the admin of the store.</p>
+<label for=a>Account type</label><select id=a><option>User<option>App <b>developer</b><option disabled>Closed</select>
+<label>Country<select id=c></select></label>
+<label>Name</label><input id=n value="Kami sama"><textarea id=t rows=4></textarea><p><a id=next href="two.html">next</a></p>
+<script>
+for (let i = 0; i < 250; i++) c.add(new Option('Country ' + i, i))
+c.selectedIndex = 180
+window.log = []
+for (const s of [a, c]) for (const e of ['input', 'change']) s.addEventListener(e, () => log.push(s.id + ':' + e + ':' + s.selectedIndex))
+</script>

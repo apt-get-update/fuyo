@@ -1,0 +1,4 @@
+Made here for the tests, nothing downloaded (public domain):
+red.*      64x64, #c06a10: ffmpeg -f lavfi -i color=c=0xc06a10:s=64x64 -frames:v 1 red.png (.avif: -c:v libaom-av1 -still-picture 1)
+mock.ttf   one glyph, "A": a narrow full square
+media/     2 s of ffmpeg's testsrc (128x96) with digital silence (anullsrc), one file a codec pair, -map_metadata -1
