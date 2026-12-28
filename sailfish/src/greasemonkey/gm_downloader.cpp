@@ -15,6 +15,7 @@
 * You should have received a copy of the GNU General Public License
 * along with this program.  If not, see <http://www.gnu.org/licenses/>.
 * ============================================================ */
+#include "fetched.h"
 #include "gm_downloader.h"
 #include "gm_manager.h"
 #include "gm_script.h"
@@ -33,11 +34,17 @@ GM_Downloader::GM_Downloader(const QUrl &url, GM_Manager *manager, const Mode mo
     , m_manager(manager)
 {
     m_reply = manager->networkManager()->get(QNetworkRequest(url)); // « Fuyō »: the manager's
+    limit(m_reply, 8 * 1024 * 1024);
     if (mode == DownloadMainScript) {
         connect(m_reply, &QNetworkReply::finished, this, &GM_Downloader::scriptDownloaded);
     } else {
         connect(m_reply, &QNetworkReply::finished, this, &GM_Downloader::requireDownloaded);
     }
+}
+
+QUrl GM_Downloader::url() const
+{
+    return m_reply->url();
 }
 
 void GM_Downloader::updateScript(const QString &fileName)
@@ -52,7 +59,7 @@ void GM_Downloader::scriptDownloaded()
     deleteLater();
     m_reply->deleteLater();
 
-    if (m_reply->error() != QNetworkReply::NoError) {
+    if (m_reply->error() != QNetworkReply::NoError || m_reply->url().scheme() != QL1S("https")) { // « Fuyō »: https only
         qWarning() << "GreaseMonkey: Cannot download script" << m_reply->errorString();
         Q_EMIT error();
         return;
@@ -106,7 +113,7 @@ void GM_Downloader::requireDownloaded()
         return;
     }
 
-    if (m_reply->error() != QNetworkReply::NoError) {
+    if (m_reply->error() != QNetworkReply::NoError || m_reply->url().scheme() != QL1S("https")) { // « Fuyō »: https only
         qWarning() << "GreaseMonkey: Cannot download require script" << m_reply->errorString();
         Q_EMIT error();
         return;

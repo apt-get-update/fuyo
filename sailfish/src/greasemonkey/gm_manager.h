@@ -55,6 +55,8 @@ public:
 
     QString settingsPath() const;
     QString scriptsDirectory() const;
+    QString pendingDirectory() const;                         // « Fuyō »
+    void offer(const QString &fileName, const QUrl &from); // « Fuyō »: a script in pending/: asks
     QString requireScripts(const QStringList &urlList) const;
     QString bootstrapScript() const;
     QString valuesScript() const;
@@ -84,7 +86,9 @@ public:
 Q_SIGNALS:
     void enabledChanged(bool enabled);
     void scriptsChanged();
-    void installAsked(const QString &name, const QString &description); // « Fuyō »
+    // « Fuyō »: from: the host it came from; sites: where it runs, empty for everywhere; files: the
+    // hosts of the other scripts it loads.
+    void installAsked(const QString &name, const QString &description, const QString &from, const QStringList &sites, const QStringList &files);
     void notice(const QString &message); // « Fuyō »: Falkon's desktop notification
 
 public Q_SLOTS:
@@ -113,7 +117,7 @@ private:
 
     QObject *m_collection = nullptr;         // « Fuyō »
     QNetworkAccessManager *m_net;            // « Fuyō »
-    GM_Script *m_pending = nullptr;          // « Fuyō »: downloaded, waiting for the answer
+    QString m_pending; // « Fuyō »: the file downloaded, waiting for the answer
 };
 
 #endif // GM_MANAGER_H

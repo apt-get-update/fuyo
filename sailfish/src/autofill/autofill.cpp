@@ -152,10 +152,15 @@ void AutoFill::removeAllEntries()
     m_manager->removeAllEntries();
 }
 
+// « Fuyō »: a site's page only (about:blank, data: are the same for every site).
+static bool isSite(const QUrl &url)
+{
+    return (url.scheme() == QLatin1String("https") || url.scheme() == QLatin1String("http")) && !url.host().isEmpty();
+}
+
 void AutoFill::saveForm(const QUrl &frameUrl, const PageFormData &formData)
 {
-
-    if (!isStoringEnabled(frameUrl))
+    if (!isSite(frameUrl) || !isStoringEnabled(frameUrl))
         return;
 
     PasswordEntry updateData;
@@ -189,7 +194,7 @@ QStringList AutoFill::completePage(const QUrl &frameUrl, QString *script)
 {
     QStringList usernames;
 
-    if (!isStored(frameUrl))
+    if (!isSite(frameUrl) || !isStored(frameUrl))
         return usernames;
 
     if (!m_isAutoComplete) {
@@ -201,7 +206,7 @@ QStringList AutoFill::completePage(const QUrl &frameUrl, QString *script)
     if (!entries.isEmpty()) {
         PasswordEntry entry = entries.at(0);
         updateLastUsed(entry);
-        *script = Scripts::completeFormData(entry.data);
+        *script = Scripts::completeFormData(entry.data, frameUrl);
     }
 
     usernames.reserve(entries.size());

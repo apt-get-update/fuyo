@@ -176,9 +176,11 @@ QString Scripts::setupFormObserver()
     return source;
 }
 
-QString Scripts::completeFormData(const QByteArray &data)
+// « Fuyō »: in that site's page only: another may have come before the script runs.
+QString Scripts::completeFormData(const QByteArray &data, const QUrl &site)
 {
     QString source = QL1S("(function() {"
+                          "if (location.protocol + '//' + location.host !== '%2') return;"
                           "var data = '%1'.split('&');"
                           "var inputs = document.getElementsByTagName('input');"
                           ""
@@ -202,5 +204,7 @@ QString Scripts::completeFormData(const QByteArray &data)
                           ""
                           "})()");
 
-    return source.arg(QzTools::escapeJsString(QString::fromUtf8(data)));
+    const QString origin = site.scheme() + QL1S("://") + site.host(QUrl::FullyEncoded)
+                         + (site.port() == -1 ? QString() : QL1C(':') + QString::number(site.port()));
+    return source.arg(QzTools::escapeJsString(QString::fromUtf8(data)), QzTools::escapeJsString(origin));
 }

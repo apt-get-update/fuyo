@@ -5,7 +5,7 @@ import Sailfish.Silica 1.0
 // icon before the text). A tap
 // outside, or Back, closes it. open(message, rows, footer, how): footer is a row of icon buttons
 // ({icon, action, highlighted}) under the rows and a line, as the menu's; how: { at: the row to
-// have in view, keep: stay where it is scrolled }. A row highlighted: on; a row's
+// have in view, keep: stay where it is scrolled, ask: a question }. A row highlighted: on; a row's
 // buttons ({icon, action}) at its end act and leave the sheet open; a row with checked: a switch
 // (Silica's light) at its end, as Jolla's browser menu; value: shown before its buttons; gap: a
 // space above it (a new group); wrap: its whole text, on several lines; heading: a group's name.
@@ -20,7 +20,7 @@ Item {
     property real cutout // the camera's notch at the sheet's right, kept clear (landscape)
     signal closed
 
-    Timer { id: settle; interval: 300 }
+    Timer { id: settle }
 
     function open(msg, items, icons, how) {
         var old = list.contentY
@@ -31,7 +31,8 @@ Item {
         if (how && how.keep) list.contentY = Math.max(list.originY, Math.min(old, list.originY + list.contentHeight - list.height))
         else if (how && how.at > 0) list.positionViewAtIndex(how.at, ListView.Center)
         else list.positionViewAtBeginning() // from its top again
-        if (!opened) settle.restart()
+        // New rows under the finger: a tap already on its way chooses none of them.
+        if (!opened || !(how && how.keep)) { settle.interval = how && how.ask ? 500 : 300; settle.restart() }
         opened = true
     }
     function close() {
@@ -47,7 +48,7 @@ Item {
     MouseArea {
         anchors.fill: parent
         enabled: sheet.opened
-        onClicked: sheet.close()
+        onClicked: if (!settle.running) sheet.close() // it may be meant for the page, as the sheet rises
     }
     Rectangle {
         anchors.fill: parent

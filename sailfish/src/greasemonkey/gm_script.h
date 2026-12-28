@@ -19,7 +19,6 @@
 #define GM_SCRIPT_H
 
 #include <QObject>
-#include <QIcon>
 #include <QUrl>
 
 class QWebEngineScript;
@@ -45,7 +44,6 @@ public:
     QString description() const;
     QString version() const;
 
-    QIcon icon() const;
     QUrl iconUrl() const;
 
     QUrl downloadUrl() const;
@@ -71,6 +69,7 @@ public:
     void updateScript();
 
     bool match(const QUrl &url) const;
+    void downloadRequires(); // « Fuyō »: by the manager, once installed
 
 Q_SIGNALS:
     void scriptChanged();
@@ -82,8 +81,6 @@ private Q_SLOTS:
 private:
     void parseScript();
     void reloadScript();
-    void downloadIcon();
-    void downloadRequires();
 
     GM_Manager* m_manager;
     DelayedFileWatcher* m_fileWatcher;
@@ -97,7 +94,6 @@ private:
     QStringList m_exclude;
     QStringList m_require;
 
-    QIcon m_icon;
     QUrl m_iconUrl;
     QUrl m_downloadUrl;
     QUrl m_updateUrl;

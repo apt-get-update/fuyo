@@ -13,14 +13,27 @@ Page {
     // The shown tab's own state: a full-screen video in a tab closed or left does not keep the bar away.
     readonly property bool fullScreen: page.web !== null && page.web.isFullScreen
     property bool barShown: true
-    readonly property var web: views.count > app.current ? views.itemAt(app.current) : null
+    readonly property var web: views.count > app.current ? view(app.current) : null
     readonly property bool empty: !app.tab || app.tab.url === ""
     // Hide the notch (the setting, as nephros' "Paint the Top Notch Black"): in portrait, the
     // page starts under a black band over the camera's cutout.
     readonly property real notch: store.settings.notch && Screen.topCutout.height > 0 && page.orientation === Orientation.Portrait // qmllint disable unqualified
                                   ? Screen.topCutout.height + 2 : 0
 
-    function view(i) { return views.itemAt(i) }
+    function view(i) { // null: a restored tab not shown yet
+        var slot = views.itemAt(i)
+        return slot ? slot.item : null
+    }
+    // The 3 tabs seen last stay loaded; those before them give their memory back (Falkon's
+    // WebTab::unload(), by itself). One opened behind waits for its first look, 5 min.
+    function restOthers() {
+        var left = []
+        for (let i = 0; i < views.count; ++i) {
+            let v = view(i)
+            if (v && !v.shown && v.leftAt > 0) left.push(v)
+        }
+        left.sort(function (a, b) { return b.leftAt - a.leftAt }).slice(3).forEach(function (v) { v.rest() })
+    }
     // The page scrolled (its own scroll, or a box's: a manga reader's): down hides the bar, up
     // (or back at the top) shows it.
     function scrolled(dy) {
@@ -69,20 +82,31 @@ Page {
         Repeater {
             id: views
             model: app.tabs
-            WebTab {
-                index: model.index
-                first: model.url
-                lazy: model.lazy
+            // A tab's page is made when it is first shown (a tab opened behind: at once): each one
+            // holds screen-size pictures, some 30 MB, even with nothing in it.
+            Loader {
+                id: slot
+                readonly property bool shown: model.index === app.current
                 anchors.fill: parent
-                onScrolled: function (dy) { page.scrolled(dy) }
-                onMenuFor: function (r) { page.linkMenu(r) }
-                onDialog: function (r) { page.jsDialog(r) }
-                onPermission: function (r) { page.askPermission(r) }
-                onCertificate: function (e) { page.askCertificate(e) }
-                onPick: function (r) { page.pickFiles(r) }
-                onPickColor: function (r) { page.pickColor(r) }
-                onSelected: function (commands) { if (shown && commands) selection.open(this, commands) }
-                onFound: function (active, count) { if (index === app.current) page.findCount = count > 0 ? active + "/" + count : "0" }
+                z: item ? item.z : 0
+                active: !model.lazy
+                onShownChanged: if (shown) active = true
+                Component.onCompleted: if (shown) active = true
+                sourceComponent: WebTab {
+                    index: model.index
+                    first: model.url
+                    onSeenChanged: Qt.callLater(page.restOthers)
+                    onScrolled: function (dy) { page.scrolled(dy) }
+                    onMenuFor: function (r) { page.linkMenu(r) }
+                    onDialog: function (r) { page.jsDialog(r, this) }
+                    onExternal: function (url) { page.askExternal(url, this) }
+                    onPermission: function (r) { page.askPermission(r, this) }
+                    onCertificate: function (e) { page.askCertificate(e, this) }
+                    onPick: function (r) { page.pickFiles(r) }
+                    onPickColor: function (r) { page.pickColor(r) }
+                    onSelected: function (commands) { if (shown && commands) selection.open(this, commands) }
+                    onFound: function (active, count) { if (index === app.current) page.findCount = count > 0 ? active + "/" + count : "0" }
+                }
             }
         }
 
@@ -217,15 +241,25 @@ Page {
                 id: address
                 width: buttons.width - tabsButton.width - back.width - forward.width - padlock.width - stop.width - menuButton.width
                 height: parent.height
+                // The site, its end always in view (it says whose the page is), then the rest, dimmed.
                 Label {
-                    anchors { fill: parent; leftMargin: bar.url === "" ? Theme.paddingMedium : Theme.paddingSmall }
+                    id: site
+                    readonly property string host: bar.url === "" ? "" : store.host(bar.url, true).replace(/^www\./, "") // qmllint disable unqualified
+                    x: bar.url === "" ? Theme.paddingMedium : Theme.paddingSmall
+                    width: Math.min(implicitWidth, parent.width - x)
+                    height: parent.height
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideLeft
+                    text: page.empty ? qsTr("Search or address") : bar.url === "" ? qsTr("Loading") : host || bar.url.slice(0, 200)
+                    color: page.empty ? Qt.rgba(bar.ink.r, bar.ink.g, bar.ink.b, 0.6) : bar.ink
+                }
+                Label {
+                    anchors { left: site.right; right: parent.right }
+                    height: parent.height
                     verticalAlignment: Text.AlignVCenter
                     truncationMode: TruncationMode.Fade
-                    // The address without its scheme, "www." or a lone "/" at the end.
-                    text: page.empty ? qsTr("Search or address")
-                        : bar.url === "" ? qsTr("Loading")
-                        : bar.url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")
-                    color: page.empty ? Qt.rgba(bar.ink.r, bar.ink.g, bar.ink.b, 0.6) : bar.ink
+                    text: site.host === "" ? "" : bar.url.replace(/^\w+:\/\/[^\/?#]*/, "").replace(/^\/$/, "")
+                    color: Qt.rgba(bar.ink.r, bar.ink.g, bar.ink.b, 0.6)
                 }
             }
             Item {
@@ -304,7 +338,7 @@ Page {
     function openMenu(zoomNow) { // zoomNow: this site's zoom just set (it is saved a moment later)
         var w = page.web, u = w && !page.empty ? w.url.toString() : "", t = w ? w.title : ""
         var marked = u !== "" && store.isBookmarked(u) // qmllint disable unqualified
-        var host = u.replace(/^\w+:\/\//, "").replace(/[\/:?#].*$/, "").replace(/^www\./, "")
+        var host = store.host(u).replace(/^www\./, "") // qmllint disable unqualified
         var desktops = store.settings.desktopSites, desktop = desktops.indexOf(host) >= 0 // qmllint disable unqualified
         // This site's zoom: a step along Falkon's levels; the default zoom again: the site's own goes.
         var levels = store.zoomLevels(), base = store.settings.zoom // qmllint disable unqualified
@@ -332,7 +366,7 @@ Page {
               } },
             { icon: "image://theme/icon-m-scale", text: qsTr("Zoom"), value: zoom + " %",
               buttons: [{ icon: "image://theme/icon-m-remove", enabled: zoom > zooms[0], action: function () { step(false) } },
-                        { icon: "image://theme/icon-m-add", enabled: zoom < zooms[zooms.length - 1], action: function () { step(true) } }] }
+                        { icon: "image://theme/icon-m-add", enabled: zoom < zooms[zooms.length - 1] && w.zoomFactor < 5, action: function () { step(true) } }] }
         ]
         // The page's own search engines first: last, they pushed the other rows up.
         var engines = u === "" ? [] : w.searchLinks.filter(function (l) {
@@ -360,7 +394,7 @@ Page {
     // not, a certificate error let through (forget it), then the site's settings. (Qt gives a
     // page's certificate only on an error: no issuer here.)
     function siteInfo() {
-        var u = bar.url, host = u.replace(/^\w+:\/\//, "").replace(/[\/:?#].*$/, "")
+        var u = bar.url, host = store.host(u, true) // qmllint disable unqualified
         var trusted = store.sslAllowed(u) // qmllint disable unqualified
         var rows = []
         if (trusted) rows.push({ icon: "image://theme/icon-m-clear", text: qsTr("Forget the certificate exception"), action: function () {
@@ -375,69 +409,100 @@ Page {
         var link = r.linkUrl.toString(), media = r.mediaUrl.toString()
         var rows = []
         if (link !== "") {
-            rows.push({ icon: "image://theme/icon-m-tab-new", text: qsTr("Open in new tab"), action: function () { app.openTab(link, true) } })
+            // The user's tap opens web pages, never a file of the phone's the page points at.
+            if (/^https?:/.test(link)) rows.push({ icon: "image://theme/icon-m-tab-new", text: qsTr("Open in new tab"), action: function () { app.openTab(link, true) } })
             rows.push({ icon: "image://theme/icon-m-clipboard", text: qsTr("Copy link"), action: function () { Clipboard.text = link; app.notice(qsTr("Link copied")) } })
             rows.push({ icon: "image://theme/icon-m-share", text: qsTr("Share link"), action: function () { page.share(link, r.linkText) } })
         }
         if (media !== "" && r.mediaType === ContextMenuRequest.MediaTypeImage) {
-            rows.push({ icon: "image://theme/icon-m-tab-new", text: qsTr("Open image in new tab"), action: function () { app.openTab(media, true) } })
+            if (/^(https?:|data:image\/)/.test(media)) rows.push({ icon: "image://theme/icon-m-tab-new", text: qsTr("Open image in new tab"), action: function () { app.openTab(media, true) } })
             rows.push({ icon: "image://theme/icon-m-clipboard", text: qsTr("Copy image address"), action: function () { Clipboard.text = media; app.notice(qsTr("Address copied")) } })
             rows.push({ icon: "image://theme/icon-m-device-download", text: qsTr("Save image"), action: function () { store.askNextDownload(); page.web.triggerWebAction(WebEngineView.DownloadImageToDisk) } }) // qmllint disable unqualified
         }
         sheet.open(link || media, rows)
     }
 
-    // A question on the sheet: one of the rows, or a tap outside (dismissed()).
-    function ask(message, rows, dismissed) {
-        var answered = false
-        sheet.closed.connect(function once() {
-            sheet.closed.disconnect(once)
-            if (!answered && dismissed) dismissed()
-        })
-        sheet.open(message, rows.map(function (row) {
-            return { text: row.text, action: function () { answered = true; row.action() } }
-        }))
+    // A question on the sheet: one of the rows, or a tap outside (dismissed()). One at a time, never
+    // over another sheet; a tab's (view) waits until that tab is shown, and goes with it.
+    property var _asks: []
+    property var _asking: null
+    function ask(message, rows, dismissed, view) {
+        if (_asks.length >= 10) { if (dismissed) dismissed(); return }
+        _asks.push({ message: message, rows: rows, dismissed: dismissed, view: view })
+        _nextAsk()
+    }
+    function _nextAsk() {
+        if (_asking || sheet.opened) return
+        _asks = _asks.filter(function (a) { return a.view === undefined || (a.view && a.view.shown !== undefined) })
+        var i = _asks.findIndex(function (a) { return a.view === undefined || a.view.shown })
+        if (i < 0) return
+        var asked = _asks.splice(i, 1)[0]
+        _asking = asked
+        sheet.open(asked.message, asked.rows.map(function (row) {
+            return { text: row.text, action: function () { asked.answered = true; row.action() } }
+        }), [], { ask: true })
+    }
+    Connections {
+        target: sheet
+        function onClosed() {
+            var asked = page._asking
+            page._asking = null
+            if (asked && !asked.answered && asked.dismissed) asked.dismissed()
+            Qt.callLater(page._nextAsk)
+        }
     }
 
-    function jsDialog(r) {
+    // A link for another app: only when the user says so (Falkon's WebPage).
+    function askExternal(url, view) {
+        ask(qsTr("%1 wants to open another app:").arg(store.host(view.url, true) || qsTr("This page")) + "\n" + url.toString().slice(0, 200), [ // qmllint disable unqualified
+            { text: qsTr("Open"), action: function () { Qt.openUrlExternally(url) } },
+            { text: qsTr("Cancel"), action: function () {} }
+        ], null, view)
+    }
+
+    function jsDialog(r, view) {
+        var words = (store.host(r.securityOrigin, true) || qsTr("This page")) + "\n" + r.message // who speaks // qmllint disable unqualified
         // A tap outside: an alert is read (accepted), a question is answered no.
         var ok = function () { r.dialogAccept() }, no = function () { r.dialogReject() }
-        if (r.type === JavaScriptDialogRequest.DialogTypeAlert) ask(r.message, [{ text: qsTr("OK"), action: ok }], ok)
+        if (r.type === JavaScriptDialogRequest.DialogTypeAlert) ask(words, [{ text: qsTr("OK"), action: ok }], ok, view)
         else if (r.type === JavaScriptDialogRequest.DialogTypeConfirm || r.type === JavaScriptDialogRequest.DialogTypeBeforeUnload)
-            ask(r.message, [{ text: qsTr("OK"), action: ok }, { text: qsTr("Cancel"), action: no }], no)
+            ask(words, [{ text: qsTr("OK"), action: ok }, { text: qsTr("Cancel"), action: no }], no, view)
         else no()
     }
 
     // A site asks for a permission its settings leave to the user (Falkon's notification bar).
-    function askPermission(r) {
-        var host = r.origin.toString().replace(/^\w+:\/\//, "").replace(/\/.*$/, "")
+    function askPermission(r, view) {
+        var host = store.host(r.origin, true) // qmllint disable unqualified
         function answer(allow, remember) { return function () { store.answerPermission(r, allow, remember) } } // qmllint disable unqualified
         ask(qsTr("%1 asks: %2").arg(host).arg(store.permissionName(r)), [ // qmllint disable unqualified
             { text: qsTr("Allow"), action: answer(true, false) },
             { text: qsTr("Always allow"), action: answer(true, true) },
             { text: qsTr("Always deny"), action: answer(false, true) }
-        ], answer(false, false))
+        ], answer(false, false), view)
     }
 
     // A certificate the engine refuses (Falkon's SslErrorDialog): go back, go on once, or
     // always for this site with this certificate (Store::allowSsl()).
-    function askCertificate(e) {
-        var host = e.url.toString().replace(/^\w+:\/\//, "").replace(/[\/:?#].*$/, "")
+    function askCertificate(e, view) {
+        var host = store.host(e.url, true) // qmllint disable unqualified
         var no = function () { e.rejectCertificate() }
         if (!e.overridable) { no(); app.notice(qsTr("%1: %2").arg(host).arg(e.description), true); return }
         ask(qsTr("%1 is not safe: %2").arg(host).arg(e.description), [
             { text: qsTr("Go back"), action: no },
             { text: qsTr("Go on this time"), action: function () { e.acceptCertificate() } },
             { text: qsTr("Always go on to %1").arg(host), action: function () { store.allowSsl(e); e.acceptCertificate() } } // qmllint disable unqualified
-        ], no)
+        ], no, view)
     }
 
     // A user script downloaded (a tap on its link): install it? (Falkon's GM_AddScriptDialog)
     Connections {
         target: store.greasemonkey // qmllint disable unqualified
-        function onInstallAsked(name, description) {
+        function onInstallAsked(name, description, from, sites, files) {
             var gm = store.greasemonkey // qmllint disable unqualified
-            page.ask(qsTr("Install the user script %1?").arg(name) + (description ? "\n" + description : ""), [
+            page.ask(qsTr("Install the user script %1 from %2?").arg(name.slice(0, 80)).arg(from) + "\n"
+                     + (sites.length === 0 ? qsTr("It runs on every site.") : qsTr("It runs on: %1").arg(sites.slice(0, 5).join(", ").slice(0, 200) + (sites.length > 5 ? "…" : "")))
+                     + (files.length > 0 ? "\n" + qsTr("It loads scripts from: %1").arg(files.slice(0, 5).join(", ")) : "")
+                     + (description ? "\n" + description.slice(0, 200) : ""), [
                 { text: qsTr("Install"), action: function () { gm.answerInstall(true) } },
                 { text: qsTr("Cancel"), action: function () { gm.answerInstall(false) } }
             ], function () { gm.answerInstall(false) })
@@ -450,7 +515,7 @@ Page {
         target: store // qmllint disable unqualified
         function onSelectAsked(label, index, options) {
             var w = page.web
-            if (!w) return
+            if (!w || page._asking) return
             Qt.inputMethod.hide() // a field left for the list
             var rows = options.map(function (o) {
                 return o.index < 0 ? { text: o.text, heading: true }
@@ -466,8 +531,8 @@ Page {
     Connections {
         target: store // qmllint disable unqualified
         // A login form sent: keep its password? (Falkon's AutoFillNotification)
-        function onPasswordAsk(host, username, update) {
-            function answer(a) { return function () { store.answerPassword(a) } } // qmllint disable unqualified
+        function onPasswordAsk(id, host, username, update) {
+            function answer(a) { return function () { store.answerPassword(id, a) } } // qmllint disable unqualified
             page.ask(update ? qsTr("Update the password for %1 on %2?").arg(username || qsTr("this login")).arg(host)
                             : qsTr("Save the password for %1 on %2?").arg(username || qsTr("this login")).arg(host), [
                 { text: update ? qsTr("Update") : qsTr("Save"), action: answer(1) },
@@ -558,7 +623,7 @@ Page {
     property string findCount
     onFindingChanged: if (!finding && web) { web.findText(""); findCount = "" }
     // Another tab: the bar shows (that tab may not scroll, so no scroll up would bring it back).
-    Connections { target: app; function onCurrentChanged() { page.finding = false; page.barShown = true; selection.close() } }
+    Connections { target: app; function onCurrentChanged() { page.finding = false; page.barShown = true; selection.close(); Qt.callLater(page._nextAsk) } }
     Item {
         id: findBar
         width: parent.width

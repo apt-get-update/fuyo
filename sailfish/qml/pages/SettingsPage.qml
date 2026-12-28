@@ -86,6 +86,7 @@ Page {
         contentHeight: column.height + Theme.paddingLarge
 
         PullDownMenu {
+            MenuItem { text: qsTr("About Fuyō"); onClicked: pageStack.push(Qt.resolvedUrl("AboutPage.qml")) }
             MenuItem { text: qsTr("Clear…"); onClicked: pageStack.push(clearDialog) }
         }
 
@@ -152,6 +153,12 @@ Page {
 
             // What every site gets; the page menu and a site's own settings change it for one.
             SectionHeader { text: qsTr("Sites") }
+            Choice {
+                key: "scheme"
+                icon.source: "image://theme/icon-m-night"
+                label: qsTr("Preferred colour scheme")
+                values: [["ambience", qsTr("Match ambience")], ["light", qsTr("Light")], ["dark", qsTr("Dark")], ["forced", qsTr("Dark on every site")]]
+            }
             Toggle { key: "tint"; text: qsTr("Site colour") }
             Toggle { key: "notch"; visible: Screen.topCutout.height > 0; text: qsTr("Hide the notch") }
             Toggle { key: "javascript"; text: qsTr("JavaScript") }
@@ -190,23 +197,6 @@ Page {
                 target: "PasswordsPage.qml"
             }
 
-            SectionHeader { text: qsTr("About") }
-            // As Ryūgin's: the name, version and tagline (扶揺, the whirlwind Peng rides up, Zhuangzi 1),
-            // whose work it builds on, the licence.
-            Label {
-                x: Theme.horizontalPageMargin
-                width: parent.width - 2 * x
-                wrapMode: Text.Wrap
-                textFormat: Text.StyledText
-                linkColor: pageStack.palette.highlightColor
-                font.pixelSize: Theme.fontSizeExtraSmall
-                color: pageStack.palette.secondaryColor
-                text: "扶揺 Fuyō" + (Qt.application.version ? " " + Qt.application.version : "")
-                      + qsTr(", the great bird's whirlwind.") + "<br>"
-                      + qsTr("Built on %1's code.").arg("<a href=\"https://www.falkon.org\">KDE Falkon</a>") + "<br>"
-                      + "GPL-3.0-or-later"
-                onLinkActivated: function (link) { Qt.openUrlExternally(link) }
-            }
         }
         VerticalScrollDecorator {}
     }

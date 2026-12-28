@@ -1,6 +1,69 @@
 <?xml version='1.0' encoding='utf-8'?>
 <TS version="2.1">
 <context>
+    <name>AboutPage</name>
+    <message>
+        <location filename="../qml/pages/AboutPage.qml" line="1" />
+        <source>About Fuyō</source>
+        <translation>扶揺について</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/AboutPage.qml" line="1" />
+        <source>Licences</source>
+        <translation>ライセンス</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/AboutPage.qml" line="1" />
+        <source>Source code</source>
+        <translation>ソースコード</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/AboutPage.qml" line="1" />
+        <source>The great bird's whirlwind</source>
+        <translation>大鵬の旋風</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/AboutPage.qml" line="1" />
+        <source>Engine</source>
+        <translation>エンジン</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/AboutPage.qml" line="1" />
+        <source>Security fixes up to</source>
+        <translation>セキュリティ修正の適用版</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/AboutPage.qml" line="1" />
+        <source>Built on</source>
+        <translation>使用しているプロジェクト</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/AboutPage.qml" line="1" />
+        <source>Ad blocker, bookmarks, history, passwords, user scripts</source>
+        <translation>広告ブロック、ブックマーク、履歴、パスワード、ユーザースクリプト</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/AboutPage.qml" line="1" />
+        <source>Silica on Qt 6</source>
+        <translation>Qt 6 上の Silica</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/AboutPage.qml" line="1" />
+        <source>Video decoded by the phone's hardware</source>
+        <translation>端末のハードウェアによる動画デコード</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/AboutPage.qml" line="1" />
+        <source>Pages drawn by the phone's graphics chip</source>
+        <translation>端末の GPU によるページ描画</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/AboutPage.qml" line="1" />
+        <source>Refusing cookie banners</source>
+        <translation>クッキーバナーの拒否</translation>
+    </message>
+</context>
+<context>
     <name>AdBlockPage</name>
     <message>
         <location filename="../qml/pages/AdBlockPage.qml" line="18" />
@@ -122,6 +185,11 @@
         <location filename="../src/adblock/blocker.cpp" line="132" />
         <source>not an AdBlock list</source>
         <translation>AdBlock のリストではありません</translation>
+    </message>
+    <message>
+        <location filename="../src/adblock/blocker.cpp" line="123" />
+        <source>not an https address</source>
+        <translation>https のアドレスではありません</translation>
     </message>
 </context>
 <context>
@@ -480,11 +548,6 @@
         <translation>常に %1 へ進む</translation>
     </message>
     <message>
-        <location filename="../qml/pages/BrowserPage.qml" line="396" />
-        <source>Install the user script %1?</source>
-        <translation>ユーザースクリプト %1 をインストールしますか？</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/BrowserPage.qml" line="397" />
         <source>Install</source>
         <translation>インストール</translation>
@@ -540,6 +603,41 @@
         <source>Share</source>
         <translation>共有</translation>
     </message>
+    <message>
+        <location filename="../qml/pages/BrowserPage.qml" line="457" />
+        <source>%1 wants to open another app:</source>
+        <translation>%1 が別のアプリを開こうとしています:</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/BrowserPage.qml" line="457" />
+        <source>This page</source>
+        <translation>このページ</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/BrowserPage.qml" line="458" />
+        <source>Open</source>
+        <translation>開く</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/BrowserPage.qml" line="502" />
+        <source>Install the user script %1 from %2?</source>
+        <translation>%2 からユーザースクリプト %1 をインストールしますか?</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/BrowserPage.qml" line="503" />
+        <source>It runs on every site.</source>
+        <translation>すべてのサイトで実行されます。</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/BrowserPage.qml" line="503" />
+        <source>It runs on: %1</source>
+        <translation>実行されるサイト: %1</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/BrowserPage.qml" line="504" />
+        <source>It loads scripts from: %1</source>
+        <translation>スクリプトの読み込み元: %1</translation>
+    </message>
 </context>
 <context>
     <name>GM_Manager</name>
@@ -552,6 +650,11 @@
         <location filename="../src/greasemonkey/gm_manager.cpp" line="146" />
         <source>'%1' is already installed</source>
         <translation>「%1」はインストール済みです</translation>
+    </message>
+    <message>
+        <location filename="../src/greasemonkey/gm_manager.cpp" line="148" />
+        <source>User scripts are installed from https addresses only</source>
+        <translation>ユーザースクリプトは https のアドレスからのみインストールできます</translation>
     </message>
 </context>
 <context>
@@ -876,6 +979,11 @@
 <context>
     <name>SettingsPage</name>
     <message>
+        <location filename="../qml/pages/SettingsPage.qml" line="1" />
+        <source>About Fuyō</source>
+        <translation>扶揺について</translation>
+    </message>
+    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="89" />
         <source>Clear…</source>
         <translation>消去…</translation>
@@ -1046,21 +1154,6 @@
         <translation>パスワード</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="193" />
-        <source>About</source>
-        <translation>情報</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="200" />
-        <source>, the great bird's whirlwind.</source>
-        <translation>、大鵬の旋風。</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="200" />
-        <source>Built on %1's code.</source>
-        <translation>%1 のコードで作られています。</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="216" />
         <source>Clearing</source>
         <translation>消去中</translation>
@@ -1114,6 +1207,31 @@
         <location filename="../qml/pages/SettingsPage.qml" line="243" />
         <source>Always all of it</source>
         <translation>常にすべて</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/SettingsPage.qml" line="158" />
+        <source>Preferred colour scheme</source>
+        <translation>推奨カラースキーム</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/SettingsPage.qml" line="159" />
+        <source>Match ambience</source>
+        <translation>アンビエンスに合わせる</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/SettingsPage.qml" line="159" />
+        <source>Light</source>
+        <translation>ライト</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/SettingsPage.qml" line="159" />
+        <source>Dark</source>
+        <translation>ダーク</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/SettingsPage.qml" line="159" />
+        <source>Dark on every site</source>
+        <translation>すべてのサイトでダーク</translation>
     </message>
 </context>
 <context>
@@ -1394,6 +1512,11 @@
         <location filename="../qml/components/WebTab.qml" line="221" />
         <source>This page stopped</source>
         <translation>このページは停止しました</translation>
+    </message>
+    <message>
+        <location filename="../qml/components/WebTab.qml" line="276" />
+        <source>%1 is in full screen</source>
+        <translation>%1 は全画面表示中です</translation>
     </message>
 </context>
 <context>

@@ -1,6 +1,69 @@
 <?xml version='1.0' encoding='utf-8'?>
 <TS version="2.1">
 <context>
+    <name>AboutPage</name>
+    <message>
+        <location filename="../qml/pages/AboutPage.qml" line="1" />
+        <source>About Fuyō</source>
+        <translation>À propos de Fuyō</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/AboutPage.qml" line="1" />
+        <source>Licences</source>
+        <translation>Licences</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/AboutPage.qml" line="1" />
+        <source>Source code</source>
+        <translation>Code source</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/AboutPage.qml" line="1" />
+        <source>The great bird's whirlwind</source>
+        <translation>Le tourbillon du grand oiseau</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/AboutPage.qml" line="1" />
+        <source>Engine</source>
+        <translation>Moteur</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/AboutPage.qml" line="1" />
+        <source>Security fixes up to</source>
+        <translation>Correctifs de sécurité jusqu'à</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/AboutPage.qml" line="1" />
+        <source>Built on</source>
+        <translation>Construit sur</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/AboutPage.qml" line="1" />
+        <source>Ad blocker, bookmarks, history, passwords, user scripts</source>
+        <translation>Bloqueur de publicités, favoris, historique, mots de passe, scripts utilisateur</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/AboutPage.qml" line="1" />
+        <source>Silica on Qt 6</source>
+        <translation>Silica sur Qt 6</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/AboutPage.qml" line="1" />
+        <source>Video decoded by the phone's hardware</source>
+        <translation>Vidéo décodée par le matériel du téléphone</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/AboutPage.qml" line="1" />
+        <source>Pages drawn by the phone's graphics chip</source>
+        <translation>Pages dessinées par la puce graphique du téléphone</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/AboutPage.qml" line="1" />
+        <source>Refusing cookie banners</source>
+        <translation>Refus des bandeaux de cookies</translation>
+    </message>
+</context>
+<context>
     <name>AdBlockPage</name>
     <message>
         <location filename="../qml/pages/AdBlockPage.qml" line="18" />
@@ -122,6 +185,11 @@
         <location filename="../src/adblock/blocker.cpp" line="132" />
         <source>not an AdBlock list</source>
         <translation>pas une liste AdBlock</translation>
+    </message>
+    <message>
+        <location filename="../src/adblock/blocker.cpp" line="123" />
+        <source>not an https address</source>
+        <translation>pas une adresse https</translation>
     </message>
 </context>
 <context>
@@ -480,11 +548,6 @@
         <translation>Toujours continuer vers %1</translation>
     </message>
     <message>
-        <location filename="../qml/pages/BrowserPage.qml" line="396" />
-        <source>Install the user script %1?</source>
-        <translation>Installer le script utilisateur %1 ?</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/BrowserPage.qml" line="397" />
         <source>Install</source>
         <translation>Installer</translation>
@@ -540,6 +603,41 @@
         <source>Share</source>
         <translation>Partager</translation>
     </message>
+    <message>
+        <location filename="../qml/pages/BrowserPage.qml" line="457" />
+        <source>%1 wants to open another app:</source>
+        <translation>%1 veut ouvrir une autre application :</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/BrowserPage.qml" line="457" />
+        <source>This page</source>
+        <translation>Cette page</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/BrowserPage.qml" line="458" />
+        <source>Open</source>
+        <translation>Ouvrir</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/BrowserPage.qml" line="502" />
+        <source>Install the user script %1 from %2?</source>
+        <translation>Installer le script utilisateur %1 depuis %2 ?</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/BrowserPage.qml" line="503" />
+        <source>It runs on every site.</source>
+        <translation>Il s'exécute sur tous les sites.</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/BrowserPage.qml" line="503" />
+        <source>It runs on: %1</source>
+        <translation>Il s'exécute sur : %1</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/BrowserPage.qml" line="504" />
+        <source>It loads scripts from: %1</source>
+        <translation>Il charge des scripts depuis : %1</translation>
+    </message>
 </context>
 <context>
     <name>GM_Manager</name>
@@ -552,6 +650,11 @@
         <location filename="../src/greasemonkey/gm_manager.cpp" line="146" />
         <source>'%1' is already installed</source>
         <translation>« %1 » est déjà installé</translation>
+    </message>
+    <message>
+        <location filename="../src/greasemonkey/gm_manager.cpp" line="148" />
+        <source>User scripts are installed from https addresses only</source>
+        <translation>Les scripts utilisateur ne s'installent que depuis une adresse https</translation>
     </message>
 </context>
 <context>
@@ -876,6 +979,11 @@
 <context>
     <name>SettingsPage</name>
     <message>
+        <location filename="../qml/pages/SettingsPage.qml" line="1" />
+        <source>About Fuyō</source>
+        <translation>À propos de Fuyō</translation>
+    </message>
+    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="89" />
         <source>Clear…</source>
         <translation>Effacer…</translation>
@@ -1046,21 +1154,6 @@
         <translation>Mots de passe</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="193" />
-        <source>About</source>
-        <translation>À propos</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="200" />
-        <source>, the great bird's whirlwind.</source>
-        <translation>, le tourbillon du grand oiseau.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="200" />
-        <source>Built on %1's code.</source>
-        <translation>Construit sur le code de %1.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="216" />
         <source>Clearing</source>
         <translation>Effacement</translation>
@@ -1114,6 +1207,31 @@
         <location filename="../qml/pages/SettingsPage.qml" line="243" />
         <source>Always all of it</source>
         <translation>Toujours en entier</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/SettingsPage.qml" line="158" />
+        <source>Preferred colour scheme</source>
+        <translation>Couleur préférée du thème</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/SettingsPage.qml" line="159" />
+        <source>Match ambience</source>
+        <translation>Faire correspondre à l'ambiance</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/SettingsPage.qml" line="159" />
+        <source>Light</source>
+        <translation>Clair</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/SettingsPage.qml" line="159" />
+        <source>Dark</source>
+        <translation>Sombre</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/SettingsPage.qml" line="159" />
+        <source>Dark on every site</source>
+        <translation>Sombre sur tous les sites</translation>
     </message>
 </context>
 <context>
@@ -1394,6 +1512,11 @@
         <location filename="../qml/components/WebTab.qml" line="221" />
         <source>This page stopped</source>
         <translation>Cette page s'est arrêtée</translation>
+    </message>
+    <message>
+        <location filename="../qml/components/WebTab.qml" line="276" />
+        <source>%1 is in full screen</source>
+        <translation>%1 est en plein écran</translation>
     </message>
 </context>
 <context>

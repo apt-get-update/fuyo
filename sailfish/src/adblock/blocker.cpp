@@ -2,6 +2,7 @@
 #include "adblocknetworkrequest.h"
 #include "adblockrule.h"
 #include "adblockscripts.h"
+#include "fetched.h"
 
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -19,6 +20,7 @@
 #include <QWebEngineUrlRequestInfo>
 #include <QWebEngineUrlRequestJob>
 #include <QWebEngineUrlScheme>
+#include <malloc.h>
 
 AdBlocker::Rules::~Rules()
 {
@@ -80,11 +82,10 @@ void AdBlocker::configure(const QVariantMap &settings)
         if (f.exists())
             note(url, {{"updated", f.lastModified()}});
         if (!f.exists() || f.lastModified().daysTo(QDateTime::currentDateTime()) >= 4) {
-            fetch(url);
-            stale = true;
+            stale = fetch(url) || stale;
         }
     }
-    if (!stale || m_rules == nullptr)
+    if (!stale || !m_loaded)
         loadSoon();
 }
 
@@ -104,7 +105,7 @@ QString AdBlocker::customRules() const
 void AdBlocker::setCustomRules(const QString &text)
 {
     QSaveFile f(m_dir + "/custom.txt");
-    if (f.open(QIODevice::WriteOnly) && f.write(text.toUtf8()) >= 0 && f.commit() && m_rules)
+    if (f.open(QIODevice::WriteOnly) && f.write(text.toUtf8()) >= 0 && f.commit() && m_loaded)
         loadSoon(); // not at start: configure() reads them
 }
 
@@ -116,11 +117,16 @@ void AdBlocker::note(const QString &url, const QVariantMap &change)
     emit listsChanged();
 }
 
-void AdBlocker::fetch(const QString &url)
+bool AdBlocker::fetch(const QString &url)
 {
+    if (QUrl(url).scheme() != "https") { // anybody on the network could write the list
+        note(url, {{"error", tr("not an https address")}});
+        return false;
+    }
     ++m_pending;
     note(url, {{"fetching", true}, {"error", ""}});
     QNetworkReply *reply = m_net->get(QNetworkRequest(QUrl(url)));
+    limit(reply, 20 * 1024 * 1024);
     connect(reply, &QNetworkReply::finished, this, [this, reply, url] {
         reply->deleteLater();
         const QByteArray data = reply->readAll();
@@ -146,6 +152,7 @@ void AdBlocker::fetch(const QString &url)
             loadSoon();
         }
     });
+    return true;
 }
 
 // Read off the main thread (EasyList is some 80 000 lines): the pages load meanwhile, unblocked.
@@ -156,12 +163,12 @@ void AdBlocker::loadSoon()
         auto *r = new Rules;
         QVariantMap counts; // url -> its rules
         for (const QString &url : urls) {
-            const qsizetype before = r->all.size();
+            const qint64 before = r->count;
             if (!read(r, m_dir + "/" + fileName(url), gen)) {
                 delete r; // a newer read, or the app ends
                 return;
             }
-            counts[url] = qint64(r->all.size() - before);
+            counts[url] = r->count - before;
         }
         if (!read(r, m_dir + "/custom.txt", gen, false)) { // My rules
             delete r;
@@ -174,9 +181,10 @@ void AdBlocker::loadSoon()
         {
             QMutexLocker lock(&m_mutex);
             if (gen == m_gen) {
-                qInfo("adblock: %lld rules", qint64(r->all.size()));
+                qInfo("adblock: %lld rules", r->count);
                 old = m_rules;
                 m_rules = r;
+                m_loaded = true;
                 QMetaObject::invokeMethod(this, [this, counts] {
                     for (auto it = counts.begin(); it != counts.end(); ++it)
                         note(it.key(), {{"rules", it.value()}});
@@ -184,6 +192,7 @@ void AdBlocker::loadSoon()
             }
         }
         delete old; // out of the lock: the pages' requests never wait on it
+        malloc_trim(0); // what the reading took goes back to the system
     });
     m_threads.removeAll(nullptr);
     m_threads.append(t);
@@ -203,8 +212,14 @@ bool AdBlocker::read(Rules *r, const QString &path, int gen, bool header) const
         if (gen != m_gen)
             return false;
         const QString line = in.readLine().trimmed();
-        if (!line.isEmpty() && !line.startsWith('!'))
-            r->all.append(new AdBlockRule(line, nullptr));
+        if (line.isEmpty() || line.startsWith('!'))
+            continue;
+        ++r->count;
+        auto *rule = new AdBlockRule(line, nullptr);
+        if (rule->isUnsupportedRule())
+            delete rule;
+        else
+            r->all.append(rule);
     }
     return true;
 }

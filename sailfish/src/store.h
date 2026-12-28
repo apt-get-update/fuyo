@@ -6,6 +6,8 @@
 // to the web profile (user agent, cookies, downloads).
 #pragma once
 
+#include "links.h"
+
 #include <QHash>
 #include <QImage>
 #include <QMutex>
@@ -76,6 +78,8 @@ public:
     QString dataDir() const { return m_dir; }
     QVariantMap settings() const { return m_settings; }
     Q_INVOKABLE void set(const QString &key, const QVariant &value);
+    Q_INVOKABLE QString host(const QUrl &url, bool port = false) const { return hostOf(url, port); } // links.h
+    Q_INVOKABLE bool external(const QUrl &url) const { return ::external(url); }
     // The last session: {urls, current (among the urls)}.
     Q_INVOKABLE QVariantMap session() const;
     Q_INVOKABLE void saveSession(const QVariantList &urls, int current);
@@ -179,14 +183,14 @@ public:
     Q_INVOKABLE QString permissionName(const QWebEnginePermission &permission) const;
 
     // Passwords: Falkon's AutoFill and PasswordManager (its autofill tables). A login form sent
-    // in a page asks through passwordAsk (host, username, an update or not); the answer: 1 save,
+    // in a page asks through passwordAsk (id, host, username, an update or not); the answer: 1 save,
     // 2 never on this site, 0 not now. fillScript(): the script that fills the page's form.
     QObject *webChannel() const;
     QObject *greasemonkey() const;
     // Falkon's web channel setup and form observer, and the boxes' scrolls (ScrollJs), for every
     // page and frame (fuyo.qml puts them in the web profile, in the application's script world).
     Q_INVOKABLE QStringList autofillScripts() const;
-    Q_INVOKABLE void answerPassword(int answer);
+    Q_INVOKABLE void answerPassword(int id, int answer);
     Q_INVOKABLE QString fillScript(const QString &url);
     Q_INVOKABLE QVariantList passwords();
     Q_INVOKABLE void removePassword(const QString &id);
@@ -232,12 +236,12 @@ signals:
     void enginesChanged();
     void suggestions(const QString &text, const QStringList &completions);
     void engineAdded(const QString &name);
-    void passwordAsk(const QString &host, const QString &username, bool update);
+    void passwordAsk(int id, const QString &host, const QString &username, bool update);
     void passwordsChanged();
     void downloadAsk(quint32 id, const QString &name, qint64 bytes);
     void dialsChanged();
     void bookmarksChanged();
-    void downloadFinished(const QString &name, const QString &path, bool ok);
+    void downloadFinished(const QString &name, const QUrl &file, bool ok);
 
 private:
     void loadDials();
@@ -275,7 +279,8 @@ private:
     QQmlWebChannel *m_channel = nullptr;
     GM_Manager *m_gm = nullptr;
     struct PendingLogin;
-    PendingLogin *m_login = nullptr;
+    QHash<int, PendingLogin *> m_logins; // asked, by their question's id
+    int m_loginId = 0;
     void loadSiteCookies();
     BookmarkItem *speedDial() const;
     BookmarkItem *dialItem(const QString &key) const;
