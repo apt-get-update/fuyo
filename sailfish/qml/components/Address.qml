@@ -1,22 +1,22 @@
 import QtQuick 6.4
 import Sailfish.Silica 1.0
 
-// The address, over the page: the field at the top, on glass (the keyboard's size is not told
-// to the app here: Qt's rectangle stays empty, so nothing can sit on the keyboard). Typing lists
-// under it the bookmarks and history that match (often and lately visited first), then the
-// search engine's suggestions (Falkon's order). Over a loaded page the Speed Dial shows until a
-// key is typed (an empty tab has its own under it). A tap outside closes it; on an empty tab,
-// the keyboard closed with nothing typed too. On its own page (onPage: a new tab, NewTabPage) it
-// stays open: no tap outside, no swipe up; the page's back cancels.
+// The address, over the page: the field at the foot, on the keyboard (Keel ends the page above
+// it), on glass. Typing lists over it the bookmarks and history that match (often and lately
+// visited first, the best next to the field, under the thumb), then the search engine's
+// suggestions (Falkon's order). Over a loaded page the Speed Dial shows until a key is typed (an
+// empty tab has its own over it). A tap outside closes it; on an empty tab, the keyboard closed
+// with nothing typed too. On its own page (onPage: a new tab, NewTabPage) it stays open: no tap
+// outside, no swipe down; the page's back cancels.
 Item {
     id: panel
 
     property Item under // the page, blurred on the glass
-    property bool empty // an empty tab: its own Speed Dial shows under the field
+    property bool empty // an empty tab: its own Speed Dial shows over the field
     property real ceiling // the highest the panel goes (under the notch's band)
     property bool opened
     property bool onPage // on NewTabPage: always open, its glass the whole page
-    property real air: Theme.paddingLarge // above the field (NewTabPage: the back dot's band)
+    property real air // kept clear at the top (NewTabPage: the back dot's band)
     property bool newTab
     property string text
     property string typed // the field's text
@@ -49,11 +49,11 @@ Item {
         local = []
         suggested = []
     }
-    // A swipe up on the field or the glass takes the panel along: past half a row it closes,
+    // A swipe down on the field or the glass takes the panel along: past half a row it closes,
     // else it goes back.
     function swiped() {
-        if (box.y < ceiling - Theme.itemSizeSmall / 2) close()
-        box.y = Qt.binding(function () { return panel.opened ? panel.ceiling : -box.height })
+        if (box.pull > Theme.itemSizeSmall / 2) close()
+        box.pull = 0
     }
     function enter(t) {
         var nt = newTab
@@ -62,7 +62,7 @@ Item {
     }
 
     anchors.fill: parent
-    visible: opened || onPage || box.y > -box.height
+    visible: box.shown > 0
     z: 90
 
     Connections {
@@ -115,13 +115,18 @@ Item {
     Item {
         id: box
         width: parent.width
-        height: panel.onPage ? panel.height - panel.ceiling : Math.min(field.y + field.height + (panel.typing ? list.contentHeight : panel._dials && store.dials.length > 0 ? dialView.contentHeight : 0), // qmllint disable unqualified
-                         panel.height - panel.ceiling)
-        y: panel.opened || panel.onPage ? panel.ceiling : -height // on its page: there from the start, no slide
-        Behavior on y { enabled: !swipe.active && !grip.active; NumberAnimation { duration: 180; easing.type: Easing.InOutQuad } }
+        height: panel.onPage ? panel.height - panel.ceiling : foot.height + Math.min(room, wanted)
+        // On the page's foot, which rides on the keyboard: only its own slide is animated.
+        property real shown: panel.opened || panel.onPage ? 1 : 0 // on its page: there from the start, no slide
+        property real pull // the finger's, down
+        readonly property real room: panel.height - panel.ceiling - panel.air - foot.height // over the field
+        readonly property real wanted: panel.typing ? list.contentHeight : panel._dials && store.dials.length > 0 ? dialView.contentHeight : 0 // qmllint disable unqualified
+        y: panel.height - height * shown + pull
+        Behavior on shown { NumberAnimation { duration: 180; easing.type: Easing.InOutQuad } }
+        Behavior on pull { enabled: !swipe.active && !grip.active; NumberAnimation { duration: 180; easing.type: Easing.InOutQuad } }
         Glass { source: panel.under; contrast: -0.5 } // legible over a busy page, still glass
         MouseArea { anchors.fill: parent } // a tap on the panel stays there
-        // A swipe up anywhere on it takes it along (swiped()); a handler, so it sees the touch the
+        // A swipe down anywhere on it takes it along (swiped()); a handler, so it sees the touch the
         // field and the rows take, and takes it over once the finger moves. A list longer than
         // the panel scrolls instead, and closes it pulled past its end.
         DragHandler {
@@ -130,7 +135,7 @@ Item {
             xAxis.enabled: false
             enabled: panel.opened && !panel.onPage && dials.lifted < 0 && !(list.visible && list.contentHeight > list.height)
                      && !(dialView.visible && dialView.contentHeight > dialView.height)
-            onActiveTranslationChanged: if (active) box.y = panel.ceiling + Math.min(0, activeTranslation.y)
+            onActiveTranslationChanged: if (active) box.pull = Math.max(0, activeTranslation.y)
             onActiveChanged: if (!active) panel.swiped()
         }
 
@@ -138,12 +143,14 @@ Item {
             id: list
             interactive: contentHeight > height // fits: the swipe is the panel's
             boundsBehavior: Flickable.DragOverBounds // Silica stops at the ends: then onDragEnded never closed it
-            anchors { top: field.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
+            verticalLayoutDirection: ListView.BottomToTop // the best match next to the field
+            anchors { bottom: foot.top; left: parent.left; right: parent.right }
+            height: Math.min(box.room, contentHeight)
             visible: panel.typing
             clip: true
             currentIndex: -1
             model: rows
-            onDragEnded: if (!panel.onPage && verticalOvershoot > Theme.itemSizeSmall / 2) panel.close() // pulled up past its end
+            onDragEnded: if (!panel.onPage && verticalOvershoot < -Theme.itemSizeSmall / 2) panel.close() // pulled down past its top
             delegate: BackgroundItem {
                 width: list.width
                 height: model.suggestion ? Theme.itemSizeSmall : Theme.itemSizeMedium
@@ -190,11 +197,12 @@ Item {
             id: dialView
             interactive: contentHeight > height // fits: the swipe is the panel's
             boundsBehavior: Flickable.DragOverBounds // Silica stops at the ends: then onDragEnded never closed it
-            anchors { top: field.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
+            anchors { bottom: foot.top; left: parent.left; right: parent.right }
+            height: Math.min(box.room, contentHeight)
             visible: panel._dials && store.dials.length > 0 // qmllint disable unqualified
             clip: true
             contentHeight: dials.height + 2 * Theme.paddingLarge
-            onDragEnded: if (!panel.onPage && verticalOvershoot > Theme.itemSizeSmall / 2) panel.close() // pulled up past its end
+            onDragEnded: if (!panel.onPage && verticalOvershoot < -Theme.itemSizeSmall / 2) panel.close() // pulled down past its top
             SpeedDial {
                 id: dials
                 x: Theme.horizontalPageMargin
@@ -206,24 +214,26 @@ Item {
             VerticalScrollDecorator {}
         }
 
-        // The field's band: a swipe up there takes the panel along even over a list that
+        // The field's band: a swipe down there takes the panel along even under a list that
         // scrolls (in landscape the Speed Dial outgrows the panel, which turned the one above off).
         Item {
-            anchors { left: parent.left; right: parent.right; top: parent.top; bottom: field.bottom }
+            id: foot
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+            height: Theme.paddingLarge + field.height
             z: 1 // over the field: the handler sees the touch first, the field still takes it
             DragHandler {
                 id: grip
                 target: null
                 xAxis.enabled: false
                 enabled: panel.opened && !panel.onPage && dials.lifted < 0
-                onActiveTranslationChanged: if (active) box.y = panel.ceiling + Math.min(0, activeTranslation.y)
+                onActiveTranslationChanged: if (active) box.pull = Math.max(0, activeTranslation.y)
                 onActiveChanged: if (!active) panel.swiped()
             }
         }
 
         TextField {
             id: field
-            y: panel.air // under the screen's top
+            anchors.bottom: parent.bottom
             width: parent.width
             placeholderText: qsTr("Search or address")
             inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase

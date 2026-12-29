@@ -2,6 +2,7 @@ import QtQuick 6.4
 import QtWebEngine
 import Sailfish.Silica 1.0
 import Sailfish.Share 1.0
+import Nemo.KeepAlive 1.2
 import "../components"
 
 // The page: the tabs' web views, the Speed Dial on an empty tab, and the bar at the foot
@@ -19,6 +20,13 @@ Page {
     // page starts under a black band over the camera's cutout.
     readonly property real notch: store.settings.notch && Screen.topCutout.height > 0 && page.orientation === Orientation.Portrait // qmllint disable unqualified
                                   ? Screen.topCutout.height + 2 : 0
+
+    // The keyboard's height, at once (the page itself follows its slide, by Keel).
+    readonly property real keyboard: !Qt.inputMethod.visible ? 0
+                                     : isPortrait ? Qt.inputMethod.keyboardRectangle.height : Qt.inputMethod.keyboardRectangle.width
+
+    // The screen stays on while a video plays in the tab shown.
+    DisplayBlanking { preventBlanking: page.status === PageStatus.Active && page.web !== null && page.web.watched }
 
     function view(i) { // null: a restored tab not shown yet
         var slot = views.itemAt(i)
@@ -77,7 +85,11 @@ Page {
     // The page under the bar and the sheet: their glass blurs it.
     Item {
         id: content
-        anchors { fill: parent; topMargin: page.notch }
+        // The site is laid out again only for a field of its own, and once (not at each step of
+        // the keyboard's slide): the address and find in page come over it.
+        y: page.notch
+        width: parent.width
+        height: (page.isPortrait ? Screen.height : Screen.width) - y - (page.empty || page.web && page.web.activeFocus ? page.keyboard : 0)
 
         Repeater {
             id: views
@@ -150,8 +162,8 @@ Page {
         width: parent.width
         height: Theme.itemSizeMedium
         // Shown while a page loads (a tapped link gives a sign), else it hides as the page
-        // scrolls down; off the screen it is not drawn (nor its glass's blur).
-        y: page.height - ((page.barShown || (page.web && page.web.loading)) && !page.fullScreen ? height : 0)
+        // scrolls down; off the screen it is not drawn (nor its glass's blur). Nor over the keyboard.
+        y: page.height - ((page.barShown || (page.web && page.web.loading)) && !page.fullScreen && page.keyboard === 0 ? height : 0)
         visible: y < page.height
         Behavior on y { NumberAnimation { duration: 180; easing.type: Easing.InOutQuad } }
         Glass { source: content }

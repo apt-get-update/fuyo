@@ -4,8 +4,7 @@ import Sailfish.Silica 1.0
 import Sailfish.WebView.Controls 1.0
 
 // Text chosen in a page: Jolla's own selection toolbar over the browser's bar, on its glass. For
-// a field, at the top: the keyboard's size is not told to the app (see Address), and it would
-// hide the foot. open(web, commands): the page, and what the engine allows
+// a field, at the top, off the keyboard. open(web, commands): the page, and what the engine allows
 // (TouchSelectionMenuRequest's flags); a tap on the page drops the choice and closes it.
 Item {
     id: bar

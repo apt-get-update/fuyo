@@ -4,6 +4,7 @@
 //   tap x y | hold x y | drag x1 y1 x2 y2 [up]   a finger (up: it leaves at y - 400)
 //   pinch x y d1 d2   two fingers around a point, from d1 px apart to d2
 //   text WORDS        committed by the keyboard (an input method); preedit WORDS: not yet
+//   keyboard H        a keyboard H px high from now on: up, then as the app asks; 0: none any more
 //   ime               what the keyboard is told: {enabled, digits, hidden}
 //   key NAME          a key: Return, Backspace, Tab...
 //   front | behind    the app in front of the phone's screen, or not
@@ -17,6 +18,7 @@
 #include <QtQml>
 #include <QtQuick>
 #include <qpa/qwindowsysteminterface.h>
+#include <private/qinputmethod_p.h>
 
 namespace {
 
@@ -114,6 +116,40 @@ void pinch(QPointF at, qreal from, qreal to)
     });
 }
 
+// The phone's keyboard, as Maliit's input context tells of it: its rectangle in the window.
+class Keyboard : public QPlatformInputContext
+{
+public:
+    void set(int height)
+    {
+        m_height = height;
+        QInputMethodPrivate::get(QGuiApplication::inputMethod())->testContext = this;
+        move(height > 0);
+        if (!height)
+            QInputMethodPrivate::get(QGuiApplication::inputMethod())->testContext = nullptr;
+    }
+    bool isValid() const override { return true; }
+    void showInputPanel() override { move(true); }
+    void hideInputPanel() override { move(false); }
+    bool isInputPanelVisible() const override { return m_up; }
+    QRectF keyboardRect() const override
+    {
+        return m_up ? QRectF(0, view()->height() - m_height, view()->width(), m_height) : QRectF();
+    }
+
+private:
+    void move(bool up)
+    {
+        if (m_up == up)
+            return;
+        m_up = up;
+        emitKeyboardRectChanged();
+        emitInputPanelVisibleChanged();
+    }
+    int m_height = 0;
+    bool m_up = false;
+};
+
 void input(const QString &preedit, const QString &commit)
 {
     QInputMethodEvent e(preedit, {});
@@ -169,7 +205,11 @@ void run(const QString &line)
         input({}, line.mid(5));
     else if (a[0] == "preedit")
         input(line.mid(8), {});
-    else if (a[0] == "ime") {
+    else if (a[0] == "keyboard") {
+        static Keyboard keyboard;
+        keyboard.set(a.value(1).toInt());
+        answer();
+    } else if (a[0] == "ime") {
         QInputMethodQueryEvent q(Qt::ImEnabled | Qt::ImHints);
         if (QObject *to = QGuiApplication::focusObject())
             QCoreApplication::sendEvent(to, &q);

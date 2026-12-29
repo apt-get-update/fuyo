@@ -201,6 +201,10 @@ class Address(Case):
         self.app.js("store.saveEngine('SearXNG', 'SearXNG', 'http://search.test/find?q=%s', 's', 'http://search.test/suggest?q=%s')")
         self.app.go(A + "one")
 
+    def tearDown(self):
+        self.app.do("keyboard 0")
+        super().tearDown()
+
     def field(self):
         self.app.tap_on("a.test")
         self.app.until(lambda: self.app.js("Qt.application.focusObject !== null") is not None, "the field")
@@ -235,6 +239,54 @@ class Address(Case):
         self.app.tap_on("kyoto tower")
         self.app.until(lambda: self.net.asked("/find"), "the search")
         self.assertEqual(self.net.asked("/find")[-1].query, "q=kyoto%20tower")
+
+    KEYBOARD = 836  # the Jolla Phone's, in portrait
+
+    def test_on_the_keyboard(self):  # the field on it, the dials over the field, the page under as it was
+        before = self.app.page("innerHeight")
+        self.app.tap_on("a.test")
+        self.app.do(f"keyboard {self.KEYBOARD}")
+        time.sleep(1)
+        self.app.shot("address")
+        clear, dial = self.app.find("icon-m-input-clear"), self.app.find("Dial A")
+        self.assertTrue(H - self.KEYBOARD - 150 < clear[1] < H - self.KEYBOARD, clear)
+        self.assertTrue(H / 3 < dial[1] < clear[1], dial)
+        self.assertEqual(self.app.page("innerHeight"), before)
+        self.app.key("Backspace")
+        self.app.text("kyo")
+        self.app.shows("kyoto tower")
+        time.sleep(0.5)
+        self.app.shot("address-typed")
+        self.assertLess(self.app.find("kyoto tower")[1], clear[1])
+        x, y = clear[0] / 2, clear[1]
+        self.app.do(f"drag {x} {y} {x} {y + 300}")  # a swipe down closes it, and the keyboard
+        self.app.until(lambda: not self.app.js("Qt.inputMethod.visible"), "the keyboard goes")
+        time.sleep(1)
+        self.assertNotIn("kyoto tower", self.app.seen())
+        self.assertGreater(self.app.find("icon-m-menu")[1], H - 160)
+
+    def test_new_tab_on_the_keyboard(self):
+        self.app.js("newTab()")
+        self.app.shows("Dial A")
+        self.app.do(f"keyboard {self.KEYBOARD}")
+        time.sleep(1)
+        self.app.shot("newtab")
+        self.app.text("kyo")
+        self.app.shows("kyoto tower")
+        self.assertTrue(H - self.KEYBOARD - 150 < self.app.find("icon-m-input-clear")[1] < H - self.KEYBOARD)
+        self.assertLess(self.app.find("kyoto tower")[1], self.app.find("icon-m-input-clear")[1])
+        self.app.js("pageStack.pop(undefined, 1)")
+
+    def test_a_pages_field(self):  # a site's own field at its foot: over the keyboard, the bar away
+        self.app.page("(document.body.innerHTML = '<div style=height:90vh></div><input id=low>', 1)")
+        self.app.touch("low")
+        self.app.do(f"keyboard {self.KEYBOARD}")
+        time.sleep(1)
+        self.app.shot("page-field")
+        self.assertNotIn("icon-m-menu", self.app.seen("icon"))
+        bottom, inner, width = self.app.page("[low.getBoundingClientRect().bottom, innerHeight, innerWidth]")
+        self.assertLess(inner * W / width, H - self.KEYBOARD + 5)
+        self.assertLessEqual(bottom, inner + 1)
 
     def test_history_suggested(self):
         self.app.go(A + "dial")
