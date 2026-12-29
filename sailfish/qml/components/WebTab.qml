@@ -276,6 +276,20 @@ WebEngineView {
         request.accepted = true
         pickColor(request)
     }
+    // A video plays, with its sound or in full screen (another site's, in a frame: in full screen
+    // only): BrowserPage keeps the screen on. Asked while there is sound, then until it ends.
+    property bool watched
+    Timer {
+        interval: 5000
+        repeat: true
+        triggeredOnStart: true
+        running: web.seen && (web.recentlyAudible || web.isFullScreen || web.watched)
+        onRunningChanged: if (!running) web.watched = false
+        onTriggered: web.runJavaScript("(function () { var full = document.fullscreenElement; return full instanceof HTMLIFrameElement"
+                                       + " || Array.prototype.some.call(document.querySelectorAll('video'), function (v) {"
+                                       + " return !v.paused && !v.ended && v.videoWidth > 0 && (!!full || !v.muted) }) })()",
+                                       WebEngineScript.ApplicationWorld, function (r) { web.watched = web.seen && r === true })
+    }
     onFullScreenRequested: function (request) { // isFullScreen follows (BrowserPage)
         request.accept()
         if (request.toggleOn) app.notice(qsTr("%1 is in full screen").arg(store.host(request.origin, true))) // qmllint disable unqualified

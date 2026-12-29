@@ -23,8 +23,9 @@ I=/usr/include/qt6
 inc="-I$include -Isrc -I$I"
 for d in src/*/ src/*/*/; do inc="$inc -I$d"; done
 for m in "$I"/Qt*; do inc="$inc -I$m"; done
-private=$(ls -d $I/QtGui/6.* | tail -n1) # the driver's touches: QWindowSystemInterface
-echo "-std=c++17 -O1 -w -fPIC -DFUYO_VERSION=\\\"test\\\" $inc -I$private -I$private/QtGui" > "$B/flags.new"
+private=$(ls -d $I/QtGui/6.* | tail -n1) # the driver's touches and keyboard: QWindowSystemInterface, QPlatformInputContext
+core=$I/QtCore/${private##*/}
+echo "-std=c++17 -O1 -w -fPIC -DFUYO_VERSION=\\\"test\\\" $inc -I$private -I$private/QtGui -I$core -I$core/QtCore" > "$B/flags.new"
 cmp -s "$B/flags.new" "$B/flags" || { rm -f "$B"/*.o; mv "$B/flags.new" "$B/flags"; }
 for h in $(grep -l Q_OBJECT src/*.h src/*/*.h src/*/*/*.h); do
     m=$B/moc_$(basename "$h" .h).cpp

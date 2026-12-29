@@ -254,6 +254,17 @@ class FullScreen(Case):
         self.full(False)
         self.app.until(lambda: "icon-m-menu" in [i.split("?")[0] for i in self.app.seen("icon")], "the bar comes back")
 
+    def test_screen_stays_on(self):  # while the video plays, no longer
+        self.app.js("browser.web.watched")
+        self.app.touch("b")
+        self.full(True)
+        self.app.page("v.pause(), 1")
+        self.app.until(lambda: not self.app.js("browser.web.watched"), "paused: the screen may go off")
+        self.app.page("v.play(), 1")
+        self.app.until(lambda: self.app.js("browser.web.watched"), "it plays: the screen stays on")
+        self.app.page("document.exitFullscreen(), v.pause(), 1")
+        self.app.until(lambda: not self.app.js("browser.web.watched"), "the end: the screen may go off")
+
     def test_element_and_its_own_button(self):
         self.app.touch("b2")
         self.full(True)

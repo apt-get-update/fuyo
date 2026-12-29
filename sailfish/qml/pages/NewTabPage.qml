@@ -15,7 +15,7 @@ Page {
     Address {
         id: entry
         onPage: true
-        air: page.isPortrait ? Theme.itemSizeLarge : Theme.itemSizeSmall // the field under the back dot's band
+        air: page.isPortrait ? Theme.itemSizeLarge : Theme.itemSizeSmall // the dials under the back dot's band
         onGo: function (text) {
             app.browser.load(text, !app.browser.empty) // qmllint disable unqualified
             app.toSite() // qmllint disable unqualified
