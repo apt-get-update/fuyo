@@ -206,6 +206,9 @@ public:
     Q_INVOKABLE QString siteColour(const QString &host) const;
     Q_INVOKABLE void keepSiteColour(const QString &host, const QString &colour);
     Q_INVOKABLE void fetchSiteColour(const QString &url);
+    // The keyboard's colours for the fields of the web pages, as Silica's own fields give theirs:
+    // {colorScheme, highlightColor} as JSON, "" for the ambience's.
+    Q_INVOKABLE void setKeyboardPalette(const QString &palette);
 
     // Certificates the user let through (Falkon's IgnoredSslHosts), each by its host and its
     // SHA-256: sslAccepted() for this one, sslAllowed() for any on the URL's host.
@@ -255,6 +258,8 @@ private:
     OpenSearchEngine *m_suggest = nullptr;
     QString m_suggestFor;
     void apply();
+    void tellKeyboard();
+    QString m_keyboardPalette;
 
     QString m_dir;
     QVariantMap m_settings;

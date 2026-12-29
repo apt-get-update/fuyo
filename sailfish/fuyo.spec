@@ -6,7 +6,7 @@ Release:    1
 Summary:    Web browser, built on KDE Falkon's code
 License:    GPL-3.0-or-later
 URL:        https://github.com/apt-get-update/fuyo
-Requires:   shipwright-keel-silica >= 0.1.0-36.16
+Requires:   shipwright-keel-silica >= 0.1.0-36.17
 Requires:   shipwright-keel-sailfishapp >= 0.1.0-17.1
 Requires:   shipwright-keel-platform-webview
 Requires:   shipwright-keel-platform-pickers >= 0.1.0-22.1
@@ -18,7 +18,7 @@ Requires:   fuyo-webengine >= 6.140.1-1
 %global __requires_exclude ^libQt6WebEngine.*$
 Requires:   qt6-qtwayland
 # Keel's build of the keyboard's plugin: Chum's does not tell the keyboard's size, and the address sits on it.
-Requires:   shipwright-keel-maliit
+Requires:   shipwright-keel-maliit >= 1.0.1-2
 
 %description
 扶揺 Fuyō: a Silica browser on QtWebEngine, built on KDE Falkon's code. The site's colour on the bar

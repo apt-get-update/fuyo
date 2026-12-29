@@ -5,7 +5,7 @@
 //   pinch x y d1 d2   two fingers around a point, from d1 px apart to d2
 //   text WORDS        committed by the keyboard (an input method); preedit WORDS: not yet
 //   keyboard H        a keyboard H px high from now on: up, then as the app asks; 0: none any more
-//   ime               what the keyboard is told: {enabled, digits, hidden}
+//   ime               what the keyboard is told: {enabled, digits, hidden, palette}
 //   key NAME          a key: Return, Backspace, Tab...
 //   front | behind    the app in front of the phone's screen, or not
 //   js EXPRESSION     evaluated in fuyo.qml
@@ -216,9 +216,13 @@ void run(const QString &line)
         if (QObject *to = QGuiApplication::focusObject())
             QCoreApplication::sendEvent(to, &q);
         const auto hints = Qt::InputMethodHints(q.value(Qt::ImHints).toInt());
+        // Its colours, as Maliit's input context reads them; {}: the ambience's.
+        const QObject *field = QGuiApplication::focusObject();
+        const QVariantMap told = field ? field->property("__inputMethodExtensions").toMap() : QVariantMap();
         answer(QJsonObject{{"enabled", q.value(Qt::ImEnabled).toBool()},
                            {"digits", bool(hints & (Qt::ImhDigitsOnly | Qt::ImhFormattedNumbersOnly | Qt::ImhPreferNumbers))},
-                           {"hidden", bool(hints & Qt::ImhHiddenText)}});
+                           {"hidden", bool(hints & Qt::ImhHiddenText)},
+                           {"palette", QJsonDocument::fromJson(told["palette"].toString().toUtf8()).object()}});
     } else if (a[0] == "key")
         key(line.mid(4));
     else if (a[0] == "front" || a[0] == "behind") {

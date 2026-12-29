@@ -288,6 +288,25 @@ class Address(Case):
         self.assertLess(inner * W / width, H - self.KEYBOARD + 5)
         self.assertLessEqual(bottom, inner + 1)
 
+    def test_keyboards_colour(self):  # the site's, for its own fields and the address; the setting off: the ambience's
+        def told():
+            return self.app.do("ime")["palette"].get("highlightColor")
+        self.app.js("tabs.setProperty(current, 'color', '#c02080')")
+        self.app.until(lambda: self.app.js("_t") == 1, "the colour")
+        self.app.page("(document.body.innerHTML = '<input id=low>', 1)")
+        self.app.touch("low")
+        self.app.until(lambda: told() == self.app.js("_target.toString()"), "the page's field")
+        self.app.js("tabs.setProperty(current, 'color', '#20a040')")  # while the keyboard is up
+        self.app.until(lambda: told() == self.app.js("_target.toString()"), "the new colour")
+        self.app.set("tint", False)
+        try:
+            self.app.until(lambda: told() is None, "the ambience's")
+            self.app.set("tint", True)
+            self.field()
+            self.app.until(lambda: told() == self.app.js("tint.toString()"), "the address")
+        finally:
+            self.app.set("tint", True)
+
     def test_history_suggested(self):
         self.app.go(A + "dial")
         self.app.go(A + "one")

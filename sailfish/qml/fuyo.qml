@@ -47,6 +47,9 @@ ApplicationWindow {
         if (jump) _t = 1; else fade.restart()
     }
     on_TargetChanged: _toward(false)
+    // The keyboard's too, for the fields of the pages (Silica's own fields tell it themselves).
+    readonly property string _keyboard: siteColor.a > 0 ? JSON.stringify({ colorScheme: Theme.colorScheme, highlightColor: _target.toString() }) : ""
+    on_KeyboardChanged: store.setKeyboardPalette(_keyboard) // qmllint disable unqualified
 
     // Light or dark, as sites are told (the setting; prefers-color-scheme). Silica asks for the
     // ambience's again whenever that changes: ours is put back after it.
