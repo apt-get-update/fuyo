@@ -172,7 +172,9 @@ void look(QQuickItem *item, qreal opacity, QJsonArray *seen)
     opacity *= item->opacity();
     if (!item->isVisible() || opacity < 0.05)
         return;
-    const QRectF r = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
+    // A text of no width is drawn all the same, past its end: seen where its words are.
+    const bool spills = item->inherits("QQuickText") && item->width() <= 0;
+    const QRectF r = item->mapRectToScene(QRectF(0, 0, spills ? item->property("contentWidth").toReal() : item->width(), item->height()));
     if (!r.isEmpty() && QRectF(0, 0, item->window()->width(), item->window()->height()).contains(r.center())) {
         QJsonObject o{{"x", r.center().x()}, {"y", r.center().y()}, {"opacity", opacity}};
         if (item->inherits("QQuickText") && !item->property("text").toString().isEmpty())

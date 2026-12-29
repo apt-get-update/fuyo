@@ -302,6 +302,16 @@ class Address(Case):
         time.sleep(1)
         self.assertEqual(self.app.js("browser.web.title"), "One")
 
+    def test_long_site(self):  # its end in view; no room for the rest, which stays off the menu's button
+        site = "http://a-very-long-name-of-a-site-of-many-chapters.test/"
+        self.net.page(site.split("/")[2] + "/chapter", "<title>Long</title>")
+        self.app.go(site + "chapter")
+        time.sleep(0.5)
+        self.app.shot("long-site")
+        self.assertNotIn("/chapter", self.app.seen())
+        self.app.go(A + "one")  # a short one: the rest shows
+        self.app.shows("/one")
+
     def test_copied(self):  # a long press on the bar's address
         x, y = self.app.find("a.test")
         self.app.do(f"hold {x} {y}")
