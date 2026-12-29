@@ -27,6 +27,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
+#include <QInputMethod>
 #include <QJSValue>
 #include <QJsonDocument>
 #include <QSaveFile>
@@ -169,6 +171,7 @@ Store::Store(const QString &dir, const QString &schema, QObject *parent)
         m_settings[it.key()] = v;
     }
     apply();
+    connect(qGuiApp, &QGuiApplication::focusObjectChanged, this, &Store::tellKeyboard);
 
     m_db = QSqlDatabase::addDatabase("QSQLITE");
     m_db.setDatabaseName(m_dir + "/browsedata.db");
@@ -941,6 +944,26 @@ void Store::keepSiteColour(const QString &host, const QString &colour)
     if (host.isEmpty() || colour.isEmpty() || siteColour(host) == colour)
         return;
     QSettings(m_dir + "/fuyo.conf", QSettings::IniFormat).setValue("SiteColours/" + host, colour);
+}
+
+void Store::setKeyboardPalette(const QString &palette)
+{
+    m_keyboardPalette = palette;
+    tellKeyboard();
+}
+
+// The engine's item holds the focus for every field of its page: the palette goes on it, where
+// Maliit's input context reads it.
+void Store::tellKeyboard()
+{
+    QObject *page = QGuiApplication::focusObject();
+    if (!page || !page->inherits("QtWebEngineCore::RenderWidgetHostViewQtDelegateItem"))
+        return;
+    const QVariantMap told = m_keyboardPalette.isEmpty() ? QVariantMap() : QVariantMap{{"palette", m_keyboardPalette}};
+    if (page->property("__inputMethodExtensions").toMap() == told)
+        return;
+    page->setProperty("__inputMethodExtensions", told);
+    QGuiApplication::inputMethod()->update(Qt::ImPlatformData);
 }
 
 // The site's icon (as a dial's: its touch icon, its icon link, else /favicon.ico) and its

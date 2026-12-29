@@ -5,7 +5,7 @@
 %global __requires_exclude ^libQt6WebEngine.*$
 Name:       fuyo-webengine
 Version:    6.140.1
-Release:    2
+Release:    3
 Summary:    QtWebEngine 6.140 with the phone's camera and hardware video, for Fuyō
 # Qt's choice (LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only) with RootGPT's droidmedia
 # decoder (RooTitanium, GPL-3.0-or-later) leaves GPL-3.0-only.
@@ -16,8 +16,8 @@ Requires:   qt6-qtbase-gui
 Requires:   qt6-qtdeclarative
 Requires:   droidmedia
 Requires:   gecko-camera
-# An older Fuyō would load half of it, and half of Chum's.
-Conflicts:  fuyo < 0.5.0
+# No Conflicts with the Fuyō before 0.5.0: Harpoon reads the name without the version, and refuses
+# the two of one release together. Fuyō and its engine come together, by Harpoon and install.sh.
 
 %description
 QtWebEngine %{version} (Chromium 140) built for the phone's Qt 6.8, with RooTitanium's droidmedia

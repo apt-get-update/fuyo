@@ -288,6 +288,25 @@ class Address(Case):
         self.assertLess(inner * W / width, H - self.KEYBOARD + 5)
         self.assertLessEqual(bottom, inner + 1)
 
+    def test_keyboards_colour(self):  # the site's, for its own fields and the address; the setting off: the ambience's
+        def told():
+            return self.app.do("ime")["palette"].get("highlightColor")
+        self.app.js("tabs.setProperty(current, 'color', '#c02080')")
+        self.app.until(lambda: self.app.js("_t") == 1, "the colour")
+        self.app.page("(document.body.innerHTML = '<input id=low>', 1)")
+        self.app.touch("low")
+        self.app.until(lambda: told() == self.app.js("_target.toString()"), "the page's field")
+        self.app.js("tabs.setProperty(current, 'color', '#20a040')")  # while the keyboard is up
+        self.app.until(lambda: told() == self.app.js("_target.toString()"), "the new colour")
+        self.app.set("tint", False)
+        try:
+            self.app.until(lambda: told() is None, "the ambience's")
+            self.app.set("tint", True)
+            self.field()
+            self.app.until(lambda: told() == self.app.js("tint.toString()"), "the address")
+        finally:
+            self.app.set("tint", True)
+
     def test_history_suggested(self):
         self.app.go(A + "dial")
         self.app.go(A + "one")
@@ -301,6 +320,16 @@ class Address(Case):
         self.enter("javascript:document.title='stolen'")
         time.sleep(1)
         self.assertEqual(self.app.js("browser.web.title"), "One")
+
+    def test_long_site(self):  # its end in view; no room for the rest, which stays off the menu's button
+        site = "http://a-very-long-name-of-a-site-of-many-chapters.test/"
+        self.net.page(site.split("/")[2] + "/chapter", "<title>Long</title>")
+        self.app.go(site + "chapter")
+        time.sleep(0.5)
+        self.app.shot("long-site")
+        self.assertNotIn("/chapter", self.app.seen())
+        self.app.go(A + "one")  # a short one: the rest shows
+        self.app.shows("/one")
 
     def test_copied(self):  # a long press on the bar's address
         x, y = self.app.find("a.test")

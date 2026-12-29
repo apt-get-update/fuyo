@@ -268,6 +268,7 @@ Page {
                 Label {
                     anchors { left: site.right; right: parent.right }
                     height: parent.height
+                    visible: width > 0 // no room left by a long site: Silica draws a text of no width whole, over the menu
                     verticalAlignment: Text.AlignVCenter
                     truncationMode: TruncationMode.Fade
                     text: site.host === "" ? "" : bar.url.replace(/^\w+:\/\/[^\/?#]*/, "").replace(/^\/$/, "")
