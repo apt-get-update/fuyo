@@ -16,6 +16,9 @@ ApplicationWindow {
     property int current: 0
     readonly property var tab: current >= 0 && current < tabs.count ? tabs.get(current) : null
     property Item browser // BrowserPage, once made
+    // Over the web page the keyboard comes and goes with nothing moved under it, as in Jolla's
+    // browser (its BrowserWindow.qml): the address makes its own room. The other pages end above it.
+    _resizeContent: !browser || browser.status !== PageStatus.Active
     // The system's share window is open over Fuyō: the page stays drawn behind it (WebTab.seen),
     // until Fuyō is in front again.
     property bool sharing

@@ -42,7 +42,7 @@ Item {
     }
 
     anchors.fill: parent
-    visible: opened || panel.y < height
+    visible: opened || panel.lift > 0
     z: 100
 
     MouseArea {
@@ -64,8 +64,13 @@ Item {
         x: parent.width - width
         // Taller than the screen (the menu in landscape): up to a row under its top, the rows scroll.
         height: Math.min(list.contentHeight + foot.height + Theme.paddingLarge, sheet.height - Theme.itemSizeSmall)
-        y: sheet.opened ? parent.height - height : parent.height
-        Behavior on y { enabled: !swipe.active; NumberAnimation { duration: 200; easing.type: Easing.OutQuad } }
+        // On the page's foot, which rides on the keyboard: only its own rise is animated, else a
+        // closed sheet lags behind the foot, in view, as the keyboard leaves.
+        property real lift: sheet.opened ? height : 0
+        property real pull // the finger's, down
+        y: sheet.height - lift + pull
+        Behavior on lift { NumberAnimation { duration: 200; easing.type: Easing.OutQuad } }
+        Behavior on pull { enabled: !swipe.active; NumberAnimation { duration: 200; easing.type: Easing.OutQuad } }
         color: "transparent"
         Glass { source: sheet.under; tone: light ? 0.6 : 0.65 }
         MouseArea { anchors.fill: parent } // a tap on the sheet stays there
@@ -77,10 +82,10 @@ Item {
             target: null
             xAxis.enabled: false
             enabled: !list.interactive
-            onActiveTranslationChanged: if (active) panel.y = sheet.height - panel.height + Math.max(0, activeTranslation.y)
+            onActiveTranslationChanged: if (active) panel.pull = Math.max(0, activeTranslation.y)
             onActiveChanged: if (!active) {
-                if (panel.y > sheet.height - panel.height * 0.75) sheet.close()
-                panel.y = Qt.binding(function () { return sheet.opened ? sheet.height - panel.height : sheet.height })
+                if (panel.pull > panel.height / 4) sheet.close()
+                panel.pull = 0
             }
         }
 

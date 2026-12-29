@@ -1,8 +1,7 @@
 import QtQuick 6.4
 import Sailfish.Silica 1.0
 
-// The address, over the page: the field at the foot, on the keyboard (Keel ends the page above
-// it), on glass. Typing lists over it the bookmarks and history that match (often and lately
+// The address, over the page: the field at the foot, on the keyboard, on glass. Typing lists over it the bookmarks and history that match (often and lately
 // visited first, the best next to the field, under the thumb), then the search engine's
 // suggestions (Falkon's order). Over a loaded page the Speed Dial shows until a key is typed (an
 // empty tab has its own over it). A tap outside closes it; on an empty tab, the keyboard closed
@@ -14,6 +13,7 @@ Item {
     property Item under // the page, blurred on the glass
     property bool empty // an empty tab: its own Speed Dial shows over the field
     property real ceiling // the highest the panel goes (under the notch's band)
+    property real keyboard // its height, where it comes over the page (on NewTabPage the page ends above it: 0)
     property bool opened
     property bool onPage // on NewTabPage: always open, its glass the whole page
     property real air // kept clear at the top (NewTabPage: the back dot's band)
@@ -46,8 +46,7 @@ Item {
         opened = false
         field.focus = false
         Qt.inputMethod.hide() // the keyboard goes with it
-        local = []
-        suggested = []
+        lookup.stop() // the matches stay as they are till it is out of sight
     }
     // A swipe down on the field or the glass takes the panel along: past half a row it closes,
     // else it goes back.
@@ -67,11 +66,11 @@ Item {
 
     Connections {
         target: store // qmllint disable unqualified
-        function onSuggestions(text, completions) { if (text === panel.typed) panel.suggested = completions }
+        function onSuggestions(text, completions) { if (panel.opened && text === panel.typed) panel.suggested = completions }
         // The history's matches, found off the screen's thread: after the bookmarks, each
         // address once.
         function onHistoryFound(text, rows) {
-            if (text !== panel.typed || !panel.typing) return
+            if (!panel.opened || text !== panel.typed || !panel.typing) return
             var seen = {}
             panel.local.forEach(function (m) { seen[m.url] = true })
             panel.local = panel.local.concat(rows.filter(function (h) { return !seen[h.url] && (seen[h.url] = true) }))
@@ -116,14 +115,23 @@ Item {
         id: box
         width: parent.width
         height: panel.onPage ? panel.height - panel.ceiling : foot.height + Math.min(room, wanted)
-        // On the page's foot, which rides on the keyboard: only its own slide is animated.
+        // It comes from the page's foot up to the keyboard, and leaves in one slide, down past the
+        // foot, from where it was: the keyboard fades meanwhile, the page and its bar stand still.
         property real shown: panel.opened || panel.onPage ? 1 : 0 // on its page: there from the start, no slide
+        property real seat // the keyboard's height under it, kept as it leaves
         property real pull // the finger's, down
-        readonly property real room: panel.height - panel.ceiling - panel.air - foot.height // over the field
+        Binding { target: box; property: "seat"; value: panel.keyboard; when: panel.opened; restoreMode: Binding.RestoreNone }
+        onShownChanged: if (shown === 0 && !panel.opened) {
+            seat = 0
+            panel.local = []
+            panel.suggested = []
+        }
+        readonly property real room: panel.height - seat - panel.ceiling - panel.air - foot.height // over the field
         readonly property real wanted: panel.typing ? list.contentHeight : panel._dials && store.dials.length > 0 ? dialView.contentHeight : 0 // qmllint disable unqualified
-        y: panel.height - height * shown + pull
-        Behavior on shown { NumberAnimation { duration: 180; easing.type: Easing.InOutQuad } }
-        Behavior on pull { enabled: !swipe.active && !grip.active; NumberAnimation { duration: 180; easing.type: Easing.InOutQuad } }
+        y: panel.height - (height + seat) * shown + pull
+        Behavior on shown { NumberAnimation { duration: 250; easing.type: Easing.InOutQuad } } // Jolla's browser's
+        Behavior on seat { enabled: panel.opened; NumberAnimation { duration: 200; easing.type: Easing.InOutQuad } } // Silica's
+        Behavior on pull { enabled: !swipe.active && !grip.active; NumberAnimation { duration: 250; easing.type: Easing.InOutQuad } }
         Glass { source: panel.under; contrast: -0.5 } // legible over a busy page, still glass
         MouseArea { anchors.fill: parent } // a tap on the panel stays there
         // A swipe down anywhere on it takes it along (swiped()); a handler, so it sees the touch the

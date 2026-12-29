@@ -207,7 +207,7 @@ class Address(Case):
 
     def field(self):
         self.app.tap_on("a.test")
-        self.app.until(lambda: self.app.js("Qt.application.focusObject !== null") is not None, "the field")
+        self.app.until(lambda: self.app.do("ime")["enabled"], "the field")
         time.sleep(0.5)
         self.app.key("Backspace")  # all of it chosen
 
@@ -265,6 +265,39 @@ class Address(Case):
         self.assertNotIn("kyoto tower", self.app.seen())
         self.assertGreater(self.app.find("icon-m-menu")[1], H - 160)
 
+    def test_keyboard_leaves(self):  # one slide of the panel, whole, down; the page, its bar and the closed menu stand still
+        self.app.tap_on("icon-m-menu", wait=1)
+        self.app.shows("Find in page")
+        self.app.tap(500, 200)
+        time.sleep(0.5)
+        self.app.tap_on("a.test")
+        self.app.do(f"keyboard {self.KEYBOARD}")
+        time.sleep(1)
+        self.app.key("Backspace")
+        self.app.text("kyo")
+        self.app.shows("kyoto tower")
+        time.sleep(0.5)
+        self.app.js("""(function () {
+            function child(of, name) { for (var i = 0; i < of.children.length; ++i) if (name in of.children[i]) return of.children[i];
+                return null; }
+            var sheet = child(browser, 'footer'), bar = child(browser, 'ink'), box = child(child(browser, 'typed'), 'seat');
+            browser.objectName = 'watched';
+            function told() { if (browser.objectName === 'watched' && box.shown > 0)
+                console.warn('PAGE ' + JSON.stringify([box.y, box.height, browser.height, bar.y, sheet.visible])); }
+            [sheet.visibleChanged, browser.heightChanged, bar.yChanged, box.yChanged, box.heightChanged].forEach(function (s) { s.connect(told); });
+            told(); })()""")
+        self.app.tap(500, 200)  # beside the panel: it closes, the keyboard too
+        time.sleep(1.2)
+        self.app.js("(function () { browser.objectName = '' })()")
+        seen = []
+        while not self.app.logged.empty():
+            seen.append(self.app.logged.get())
+        self.assertGreater(len(seen), 5)
+        self.assertEqual({tuple(s[1:]) for s in seen}, {(seen[0][1], H, seen[0][3], False)})
+        self.assertEqual([s[0] for s in seen], sorted(s[0] for s in seen))
+        self.assertGreater(seen[-1][0], H - 100)
+        self.assertGreater(self.app.find("icon-m-menu")[1], H - 160)
+
     def test_new_tab_on_the_keyboard(self):
         self.app.js("newTab()")
         self.app.shows("Dial A")
@@ -277,13 +310,13 @@ class Address(Case):
         self.assertLess(self.app.find("kyoto tower")[1], self.app.find("icon-m-input-clear")[1])
         self.app.js("pageStack.pop(undefined, 1)")
 
-    def test_a_pages_field(self):  # a site's own field at its foot: over the keyboard, the bar away
+    def test_a_pages_field(self):  # a site's own field at its foot: over the keyboard, the bar under it
         self.app.page("(document.body.innerHTML = '<div style=height:90vh></div><input id=low>', 1)")
         self.app.touch("low")
         self.app.do(f"keyboard {self.KEYBOARD}")
         time.sleep(1)
         self.app.shot("page-field")
-        self.assertNotIn("icon-m-menu", self.app.seen("icon"))
+        self.assertGreater(self.app.find("icon-m-menu")[1], H - self.KEYBOARD)
         bottom, inner, width = self.app.page("[low.getBoundingClientRect().bottom, innerHeight, innerWidth]")
         self.assertLess(inner * W / width, H - self.KEYBOARD + 5)
         self.assertLessEqual(bottom, inner + 1)

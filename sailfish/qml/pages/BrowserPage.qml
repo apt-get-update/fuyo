@@ -21,7 +21,7 @@ Page {
     readonly property real notch: store.settings.notch && Screen.topCutout.height > 0 && page.orientation === Orientation.Portrait // qmllint disable unqualified
                                   ? Screen.topCutout.height + 2 : 0
 
-    // The keyboard's height, at once (the page itself follows its slide, by Keel).
+    // The keyboard's height, at once. It comes over the page, which keeps its size (fuyo.qml).
     readonly property real keyboard: !Qt.inputMethod.visible ? 0
                                      : isPortrait ? Qt.inputMethod.keyboardRectangle.height : Qt.inputMethod.keyboardRectangle.width
 
@@ -85,11 +85,11 @@ Page {
     // The page under the bar and the sheet: their glass blurs it.
     Item {
         id: content
-        // The site is laid out again only for a field of its own, and once (not at each step of
-        // the keyboard's slide): the address and find in page come over it.
+        // The site is laid out again only for a field of its own: the address and find in page
+        // come over it.
         y: page.notch
         width: parent.width
-        height: (page.isPortrait ? Screen.height : Screen.width) - y - (page.empty || page.web && page.web.activeFocus ? page.keyboard : 0)
+        height: page.height - y - (page.empty || page.web && page.web.activeFocus ? page.keyboard : 0)
 
         Repeater {
             id: views
@@ -162,10 +162,12 @@ Page {
         width: parent.width
         height: Theme.itemSizeMedium
         // Shown while a page loads (a tapped link gives a sign), else it hides as the page
-        // scrolls down; off the screen it is not drawn (nor its glass's blur). Nor over the keyboard.
-        y: page.height - ((page.barShown || (page.web && page.web.loading)) && !page.fullScreen && page.keyboard === 0 ? height : 0)
-        visible: y < page.height
-        Behavior on y { NumberAnimation { duration: 180; easing.type: Easing.InOutQuad } }
+        // scrolls down; off the screen it is not drawn (nor its glass's blur). The keyboard comes over
+        // it. Only its own rise is animated, not the page's turn.
+        property real lift: (page.barShown || (page.web && page.web.loading)) && !page.fullScreen ? height : 0
+        y: page.height - lift
+        visible: lift > 0
+        Behavior on lift { NumberAnimation { duration: 180; easing.type: Easing.InOutQuad } }
         Glass { source: content }
 
         // The button under the finger, lit while pressed (as Jolla's IconButton).
@@ -730,6 +732,7 @@ Page {
         under: content
         empty: page.empty
         ceiling: page.notch
+        keyboard: page.keyboard
         onGo: function (text, newTab) { page.load(text, newTab) }
         onHold: function (url, name, folder) { page.dialMenu(url, name, folder) }
     }
