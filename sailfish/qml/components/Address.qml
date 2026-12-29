@@ -129,9 +129,10 @@ Item {
         readonly property real room: panel.height - seat - panel.ceiling - panel.air - foot.height // over the field
         readonly property real wanted: panel.typing ? list.contentHeight : panel._dials && store.dials.length > 0 ? dialView.contentHeight : 0 // qmllint disable unqualified
         y: panel.height - (height + seat) * shown + pull
-        Behavior on shown { NumberAnimation { duration: 250; easing.type: Easing.InOutQuad } } // Jolla's browser's
+        // Silica's docked panel's (DockedPanel.qml); the pull's is the same, or a swipe down would turn back up.
+        Behavior on shown { NumberAnimation { duration: 500; easing.type: Easing.OutQuad } }
         Behavior on seat { enabled: panel.opened; NumberAnimation { duration: 200; easing.type: Easing.InOutQuad } } // Silica's
-        Behavior on pull { enabled: !swipe.active && !grip.active; NumberAnimation { duration: 250; easing.type: Easing.InOutQuad } }
+        Behavior on pull { enabled: !swipe.active && !grip.active; NumberAnimation { duration: 500; easing.type: Easing.OutQuad } }
         Glass { source: panel.under; contrast: -0.5 } // legible over a busy page, still glass
         MouseArea { anchors.fill: parent } // a tap on the panel stays there
         // A swipe down anywhere on it takes it along (swiped()); a handler, so it sees the touch the
