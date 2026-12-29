@@ -245,6 +245,46 @@ class Tabs(Case):
         self.app.js("pageStack.pop()")
         time.sleep(1)
 
+    def test_swiped_away(self):  # as a cover on the home screen: half its width at most, then it fades where it is
+        self.app.js("(function () { while (tabs.count > 1) closeTab(tabs.count - 1) })()")
+        self.app.js(f"openTab('{self.app.site}two.html', true, true)")
+        self.app.tap(75, H - 75, wait=1.5)
+        self.app.js("pageStack.currentPage.allowedOrientations = 1")
+        self.app.until(lambda: self.app.js("pageStack.currentPage.isPortrait"), "the tabs turn to portrait")
+        time.sleep(1)
+        # The second card; each of its moves goes to the log.
+        x, y, width, height = self.app.js("""(function () {
+            function grid(item) {
+                if (item.itemAtIndex) return item;
+                for (var i = 0; i < item.children.length; ++i) { var g = grid(item.children[i]); if (g) return g; }
+                return null; }
+            var card = grid(pageStack.currentPage).itemAtIndex(1).children[0];
+            function told() { console.warn('PAGE ' + JSON.stringify([card.x, card.y, card.opacity])); }
+            card.xChanged.connect(told); card.yChanged.connect(told); card.opacityChanged.connect(told);
+            var at = card.mapToItem(null, card.width / 2, card.height / 2);
+            return [at.x, at.y, card.width, card.height]; })()""")
+
+        def moves(to):
+            while not self.app.logged.empty():
+                self.app.logged.get()
+            self.app.do(f"drag {x + width / 2 - 20} {y} {to} {y}")
+            time.sleep(0.6)
+            seen = []
+            while not self.app.logged.empty():
+                seen.append(self.app.logged.get())
+            return seen
+        back = moves(x + width / 2 - 20 - width / 4)  # not far enough: it comes back
+        self.assertEqual(back[-1], [0, 0, 1])
+        self.assertEqual(self.app.js("tabs.count"), 2)
+        away = moves(20)
+        self.assertEqual(min(m[0] for m in away), -width / 2)
+        self.assertEqual(away[-1][0], -width / 2)
+        self.assertAlmostEqual(away[-1][1], height / 4, delta=2)
+        self.assertLess(away[-1][2], 0.05)
+        self.assertEqual(self.app.js("tabs.count"), 1)
+        self.app.js("pageStack.pop()")
+        time.sleep(1)
+
     def test_restored(self):  # a restored tab costs next to nothing until it is shown
         views = "(function () { var n = 0; for (var i = 0; i < tabs.count; ++i) if (browser.view(i)) ++n; return n })()"
         for i in range(10):
