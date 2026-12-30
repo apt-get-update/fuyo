@@ -121,7 +121,7 @@ class App:
     # --- the hand
     def do(self, command):
         end = time.monotonic() + 20 * SLOW
-        while True:  # one open per command: the driver reads up to the close
+        while True:
             try:
                 fd = os.open(self.fifo, os.O_WRONLY | os.O_NONBLOCK)
                 break
