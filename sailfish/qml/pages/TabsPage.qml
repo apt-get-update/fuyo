@@ -87,7 +87,7 @@ Page {
                     Rectangle {
                         anchors.fill: parent
                         visible: model.thumb === ""
-                        color: model.color !== "" ? Theme.rgba(model.color, 0.35) : Theme.rgba(pageStack.palette.highlightBackgroundColor, 0.15)
+                        color: model.color ? Theme.rgba(model.color, 0.35) : Theme.rgba(pageStack.palette.highlightBackgroundColor, 0.15)
                     }
                     Image {
                         id: icon
@@ -110,7 +110,7 @@ Page {
                         height: title.height + 3 * Theme.paddingLarge
                         gradient: Gradient {
                             GradientStop { position: 0; color: "transparent" }
-                            GradientStop { position: 1; color: model.color !== "" ? Qt.darker(model.color, 1.6) : Qt.rgba(0, 0, 0, 0.85) }
+                            GradientStop { position: 1; color: model.color ? Qt.darker(model.color, 1.6) : Qt.rgba(0, 0, 0, 0.85) }
                         }
                     }
                     Label {
