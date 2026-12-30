@@ -285,6 +285,14 @@ class Tabs(Case):
         self.app.js("pageStack.pop()")
         time.sleep(1)
 
+    def test_closed_while_asked(self):  # a page's answer to a script comes after its tab is closed: Fuyo goes on
+        for i in range(8):
+            self.app.open(f"two.html?c{i}")
+            self.app.js("(function () { for (var i = 0; i < 20; ++i) browser.web.runJavaScript('1', 0, function () { });"
+                        " closeTab(current); })()")
+            time.sleep(0.3)
+        self.assertEqual(self.app.js("!!browser.web"), True)
+
     def test_restored(self):  # a restored tab costs next to nothing until it is shown
         views = "(function () { var n = 0; for (var i = 0; i < tabs.count; ++i) if (browser.view(i)) ++n; return n })()"
         for i in range(10):

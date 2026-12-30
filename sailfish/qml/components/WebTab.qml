@@ -111,6 +111,12 @@ WebEngineView {
         if (first !== "") url = first
     }
     Component.onCompleted: start()
+    // Closed: its page ends here and now. Else the page's answer to a script (its colour, a video playing)
+    // can come once the view has lost its QML engine, which QQuickWebEngineView::runJavaScript() does not check: a crash.
+    Component.onDestruction: {
+        visible = false // the engine discards a hidden page only
+        lifecycleState = WebEngineView.LifecycleState.Discarded
+    }
 
     onUrlChanged: {
         started = true
