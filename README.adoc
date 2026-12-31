@@ -54,6 +54,7 @@ image:docs/shots/sailfish-tabs.png[Tabs as the home screen's covers,300] image:d
 | 📹 Camera, video | The phone's cameras in web pages, video decoded by the phone's hardware (H.264, H.265, VP9)
 | 🐒 Userscripts | Greasemonkey scripts support
 | 🛡 AdBlock | Filter lists, with element hiding
+| 📖 Reader mode | The article alone, in the phone's font and colours
 | ↪ Redirects | Built-in redirect website support, add your own rules
 | 🎨 Colour | Each site tints its window
 |===

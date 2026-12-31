@@ -613,3 +613,145 @@ class WebGl(Case):
         self.assertEqual(self.app.page("(x => { if (!x) return 'none'; x.clearColor(1, 0, 0, 1); x.clear(x.COLOR_BUFFER_BIT);"
                                        " var p = new Uint8Array(4); x.readPixels(1, 1, 1, 1, x.RGBA, x.UNSIGNED_BYTE, p); return [...p] })"
                                        "(g.getContext('webgl2'))"), [255, 0, 0, 255])
+
+
+class Reader(Case):
+    page = A + "story"
+
+    @classmethod
+    def prepare(cls):
+        words = "The whirlwind lifts the great bird, and the sea below it stirs from shore to shore. " * 6
+        story = ("<title>The great bird</title><style>body{background:rgb(9,9,200)} p{color:rgb(250,1,1)!important}</style>"
+                 "<nav><a href=/other>Menu of the site</a></nav><article><h1>The great bird</h1>"
+                 f"<p id=first>{words}<a id=out href=/other>onward</a> <a href='#note'>1</a></p>"
+                 f"<p>{words}<a href='javascript:window.bad=1'>trap</a></p><img src=/none.png onerror='window.bad=2'>"
+                 f"<p onclick='window.bad=3'>{words}</p><div style='height:3000px'></div><p id=note>{words}</p></article>"
+                 "<footer>Foot of the site</footer>")
+        cls.net.page("/story", story)
+        # The strictest site: no inline style, no script, no HTML from a string.
+        cls.net.page("/strict", story, Content_Security_Policy="default-src 'none'; require-trusted-types-for 'script'")
+        cls.net.page("/other", "<title>Other</title><p>Two words")
+
+    def setUp(self):
+        self.app.alone()
+        self.app.go(A + "story")
+
+    def inside(self, expression):
+        return self.app.page(f"(function (root) {{ return {expression} }})(window.fuyoReader && fuyoReader.root)", world="App")
+
+    def choose(self):
+        self.app.tap_on("icon-m-menu")
+        self.app.answer("Reader mode")
+
+    def read(self):
+        self.choose()
+        self.app.until(lambda: self.app.js("browser.web.reading"), "the article alone")
+
+    def test_article_alone(self):
+        self.read()
+        self.app.shot("reader")
+        text = self.inside("root.textContent")
+        self.assertIn("The whirlwind lifts the great bird", text)
+        self.assertIn("a.test", text)
+        self.assertNotIn("Menu of the site", text)
+        self.assertNotIn("Foot of the site", text)
+        self.assertEqual(self.app.page("getComputedStyle(document.body).display"), "none")
+
+    def test_the_phones_colours(self):
+        for scheme, dark in (("dark", True), ("light", False)):
+            self.app.set("scheme", scheme)
+            self.app.go(A + "story")
+            self.read()
+            ground = self.app.page("getComputedStyle(document.documentElement).backgroundColor")
+            words = self.inside("getComputedStyle(root.querySelector('p')).color")
+            level = [int(float(c)) for c in ground[4:-1].split(",")]
+            self.assertEqual(max(level) < 60, dark, ground)
+            self.assertNotEqual(words, "rgb(250, 1, 1)")
+            self.assertIn(self.app.js("Theme.fontFamily"), self.inside("getComputedStyle(root.querySelector('p')).fontFamily"))
+        self.app.set("scheme", "ambience")
+
+    def test_nothing_runs(self):  # no handler, no javascript: link, no style of the site
+        self.read()
+        self.assertEqual(self.inside("Array.from(root.querySelectorAll('*')).filter(e => e.getAttributeNames().some(n => /^on|^style$/.test(n))"
+                                     " && e.localName !== 'main').length"), 0)
+        self.assertEqual(self.inside("Array.from(root.querySelectorAll('a')).filter(a => /^javascript:/i.test(a.href)).length"), 0)
+        self.assertEqual(self.inside("root.querySelectorAll('script, style, iframe, form, input').length"), 0)
+        self.assertIsNone(self.app.page("document.querySelector('fuyo-reader').shadowRoot"))
+
+    def test_back_to_the_page(self):  # where it was
+        self.app.page("scrollTo(0, 900)")
+        self.read()
+        self.assertEqual(self.app.page("scrollY"), 0)
+        self.choose()
+        self.app.until(lambda: not self.app.js("browser.web.reading"), "the page again")
+        self.app.says("[Math.round(scrollY), getComputedStyle(document.body).display, getComputedStyle(document.documentElement).height !== 'auto',"
+                      " document.querySelector('fuyo-reader')]", [900, "block", True, None])
+
+    def test_strict_site(self):
+        self.app.go(A + "strict")
+        self.read()
+        self.assertIn("The whirlwind lifts the great bird", self.inside("root.textContent"))
+        self.assertEqual(self.inside("getComputedStyle(root.querySelector('main')).maxWidth !== 'none'"), True)
+
+    def test_footnote(self):  # its place in the article
+        self.read()
+        self.inside("root.querySelector('a[href$=\"#note\"]').click()")
+        self.app.until(lambda: self.app.page("scrollY") > 300, "down to the note")
+        self.assertTrue(self.app.js("browser.web.reading"))
+
+    def test_link(self):  # the next page is a page like another
+        self.read()
+        self.inside("root.querySelector('a[href$=\"/other\"]').click()")
+        self.app.loaded(A + "other")
+        self.assertFalse(self.app.js("browser.web.reading"))
+
+    def test_page_moves_on(self):  # the site's script shows something else at a new address
+        self.read()
+        self.app.page("history.pushState(1, '', '/story2'), 1")
+        self.app.until(lambda: not self.app.js("browser.web.reading"), "the page again")
+        self.app.says("getComputedStyle(document.body).display", "block")
+
+    def test_no_article(self):
+        self.app.go(A + "other")
+        self.choose()
+        self.app.shows("No article found on this page")
+        self.assertFalse(self.app.js("browser.web.reading"))
+
+
+class Passwords(Case):
+    page = A + "login"
+
+    @classmethod
+    def prepare(cls):
+        cls.net.page("/login", "<title>Login</title><form action=/in method=post><input id=n name=n><input id=p name=p type=password>"
+                               "<button id=go>go</button></form>")
+        cls.net.page("/in", "<title>In</title>")
+
+    def log_in(self):
+        self.app.go(A + "login")
+        for field, words in (("n", "me"), ("p", "secret")):
+            self.app.touch(field)
+            self.app.text(words)
+            self.app.says(f"{field}.value", words)
+        self.app.touch("go")
+        self.app.until(lambda: self.app.js("browser.web.title") == "In", "logged in")
+
+    def test_none_offered(self):  # they would be kept unencrypted: only for who asks for it
+        self.log_in()
+        time.sleep(1.5)
+        self.assertNotIn("Save", self.app.seen())
+
+    def test_offered_when_asked_for(self):  # and still filled in once the offer is off again
+        self.app.set("passwords", True)
+        self.log_in()
+        self.app.answer("Save", "Save the password for me on http://a.test?")
+        self.app.set("passwords", False)
+        self.app.go(A + "login")
+        self.app.says("p.value", "secret")
+        self.app.js("store.removeAllPasswords()")
+
+    def test_keyboard_named(self):  # the page tells of the KeePass keyboard
+        self.app.push("PasswordsPage")
+        self.app.shows("KeePass Keyboard")
+        self.app.shot("passwords")
+        self.app.js("pageStack.pop(browser, 1)")

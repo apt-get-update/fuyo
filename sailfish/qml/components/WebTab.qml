@@ -118,8 +118,30 @@ WebEngineView {
         lifecycleState = WebEngineView.LifecycleState.Discarded
     }
 
+    // Reader mode (the page's menu): the article alone, in the phone's font and colours, in the
+    // page's place (data/reader.js); the page behind stays as it is.
+    property bool reading
+    property string _read // the address read
+    function read(on) {
+        if (!on) {
+            reading = false
+            runJavaScript("window.fuyoReader && fuyoReader.leave()", WebEngineScript.ApplicationWorld)
+            return
+        }
+        var scheme = app.dark ? Theme.LightOnDark : Theme.DarkOnLight
+        var link = Theme.highlightFromColor(app.siteColor.a > 0 ? app.siteColor : Theme.highlightColor, scheme)
+        var look = { font: Theme.fontFamily, background: app.dark ? "#121212" : "#f7f5f0", colour: app.dark ? "#e0e0e0" : "#1c1c1c", link: link.toString() }
+        _read = _page(url)
+        runJavaScript(store.readerScript() + "fuyoReader.enter(" + JSON.stringify(look) + ")", WebEngineScript.ApplicationWorld, function (ok) { // qmllint disable unqualified
+            web.reading = ok === true && web._read === web._page(web.url)
+            if (ok !== true) app.notice(qsTr("No article found on this page"))
+        })
+    }
+    function _page(u) { return u.toString().replace(/#.*$/, "") }
+
     onUrlChanged: {
         started = true
+        if (reading && _page(url) !== _read) read(false) // the page moved on by itself
         if (index < app.tabs.count) app.tabs.setProperty(index, "url", url.toString())
         // Another site: its colour at once (the one it had last, else its icon's, fetched now),
         // until its own icon or theme-color comes.
@@ -141,6 +163,7 @@ WebEngineView {
     onIconChanged: if (index < app.tabs.count && icon.toString() !== "") app.tabs.setProperty(index, "icon", icon.toString())
 
     onLoadingChanged: function (r) {
+        if (r.status === WebEngineView.LoadSucceededStatus) reading = false // a new page, or this one again
         if (r.status !== WebEngineView.LoadStartedStatus) _drawn = true
         if (r.status === WebEngineView.LoadFailedStatus) _fresh = false
         if (r.status === WebEngineView.LoadFailedStatus || r.status === WebEngineView.LoadStoppedStatus) siteUrl = url.toString() // it stays here

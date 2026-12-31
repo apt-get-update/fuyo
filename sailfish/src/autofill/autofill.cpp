@@ -42,12 +42,9 @@ void AutoFill::loadSettings(bool savePasswords, bool autoComplete)
     m_isAutoComplete = autoComplete;
 }
 
+// « Fuyō »: also while saving is off (its default): what is kept is still filled in.
 bool AutoFill::isStored(const QUrl &url)
 {
-    if (!isStoringEnabled(url)) {
-        return false;
-    }
-
     return !m_manager->getUsernames(url).isEmpty();
 }
 

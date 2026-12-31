@@ -2,7 +2,7 @@
 # over its own QtWebEngine 6.140 (fuyo-webengine). Built by sailfish/build.sh rpm on the build machine.
 Name:       fuyo
 Version:    0.5.2
-Release:    1
+Release:    6
 Summary:    Web browser, built on KDE Falkon's code
 License:    GPL-3.0-or-later
 URL:        https://github.com/apt-get-update/fuyo

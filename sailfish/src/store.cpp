@@ -103,8 +103,9 @@ static QVariantMap defaults()
         {"scheme", "ambience"},
         // Search: the default engine's name.
         {"engine", "SearXNG"}, {"suggestions", true},
-        // Privacy: cookies 0 all, 1 no third-party, 2 none.
-        {"history", true}, {"passwords", true}, {"fillPasswords", true}, {"cookies", 0}, {"clearOnExit", false},
+        // Privacy: cookies 0 all, 1 no third-party, 2 none; passwords: offer to keep them (not
+        // encrypted, so only for who asks for it), fillPasswords: fill in those kept.
+        {"history", true}, {"passwords", false}, {"fillPasswords", true}, {"cookies", 0}, {"clearOnExit", false},
         // Cookie banners refused by themselves (DuckDuckGo's autoconsent, data/autoconsent.js).
         {"cookieBanners", true},
         // AdBlock: Falkon's subscriptions [{title, url, on}] and the sites left alone.
@@ -151,6 +152,7 @@ static void writeJson(const QString &path, const QVariant &data)
 Store::Store(const QString &dir, const QString &schema, QObject *parent)
     : QObject(parent)
     , m_dir(dir)
+    , m_shipped(QFileInfo(schema).path())
 {
     QDir().mkpath(m_dir + "/thumbs");
     QFile::setPermissions(m_dir, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner); // passwords, cookies
@@ -1231,6 +1233,20 @@ void Store::clearHistory()
 void Store::removeHistory(const QString &url)
 {
     m_history->deleteHistoryEntry(url);
+}
+
+QString Store::readerScript() const
+{
+    QString all;
+    for (const char *name : {"Readability.js", "reader.js"}) {
+        QFile f(m_shipped + '/' + name);
+        if (!f.open(QIODevice::ReadOnly)) {
+            qWarning("no %s", qPrintable(f.fileName()));
+            return {};
+        }
+        all += QString::fromUtf8(f.readAll()) + '\n';
+    }
+    return all;
 }
 
 QString Store::desktopScript() const

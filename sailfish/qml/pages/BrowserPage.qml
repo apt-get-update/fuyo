@@ -368,6 +368,7 @@ Page {
         // An empty tab (the Speed Dial): no page, so only the rows that need none.
         var pageRows = u === "" ? [] : [
             { icon: "image://theme/icon-m-search-on-page", text: qsTr("Find in page"), action: function () { page.finding = true } },
+            { icon: "image://theme/icon-m-document", text: qsTr("Reader mode"), checked: !!w && w.reading, action: function () { w.read(!w.reading) } },
             { icon: u !== "" && store.hasDial(u) ? "image://theme/icon-m-remove" : "image://theme/icon-m-add-to-grid", // qmllint disable unqualified
               text: u !== "" && store.hasDial(u) ? qsTr("Remove from Speed Dial") : qsTr("Add to Speed Dial"), // qmllint disable unqualified
               action: function () {

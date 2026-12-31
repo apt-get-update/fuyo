@@ -62,6 +62,11 @@
         <source>Refusing cookie banners</source>
         <translation>Refus des bandeaux de cookies</translation>
     </message>
+    <message>
+        <location filename="../qml/pages/AboutPage.qml" line="1" />
+        <source>Reader mode, as in Firefox</source>
+        <translation>Mode lecture, comme dans Firefox</translation>
+    </message>
 </context>
 <context>
     <name>AdBlockPage</name>
@@ -638,6 +643,11 @@
         <source>It loads scripts from: %1</source>
         <translation>Il charge des scripts depuis : %1</translation>
     </message>
+    <message>
+        <location filename="../qml/pages/BrowserPage.qml" line="1" />
+        <source>Reader mode</source>
+        <translation>Mode lecture</translation>
+    </message>
 </context>
 <context>
     <name>GM_Manager</name>
@@ -835,6 +845,11 @@
         <location filename="../qml/pages/PasswordsPage.qml" line="99" />
         <source>Never saved on</source>
         <translation>Jamais enregistrés sur</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/PasswordsPage.qml" line="1" />
+        <source>Safer: a keyboard that types the logins of your own KeePass file, in every app</source>
+        <translation>Plus sûr : un clavier qui saisit les identifiants de votre propre fichier KeePass, dans toutes les applications</translation>
     </message>
 </context>
 <context>
@@ -1517,6 +1532,11 @@
         <location filename="../qml/components/WebTab.qml" line="276" />
         <source>%1 is in full screen</source>
         <translation>%1 est en plein écran</translation>
+    </message>
+    <message>
+        <location filename="../qml/components/WebTab.qml" line="1" />
+        <source>No article found on this page</source>
+        <translation>Aucun article trouvé sur cette page</translation>
     </message>
 </context>
 <context>

@@ -62,6 +62,11 @@
         <source>Refusing cookie banners</source>
         <translation>クッキーバナーの拒否</translation>
     </message>
+    <message>
+        <location filename="../qml/pages/AboutPage.qml" line="1" />
+        <source>Reader mode, as in Firefox</source>
+        <translation>リーダー表示（Firefox と同じ）</translation>
+    </message>
 </context>
 <context>
     <name>AdBlockPage</name>
@@ -638,6 +643,11 @@
         <source>It loads scripts from: %1</source>
         <translation>スクリプトの読み込み元: %1</translation>
     </message>
+    <message>
+        <location filename="../qml/pages/BrowserPage.qml" line="1" />
+        <source>Reader mode</source>
+        <translation>リーダー表示</translation>
+    </message>
 </context>
 <context>
     <name>GM_Manager</name>
@@ -835,6 +845,11 @@
         <location filename="../qml/pages/PasswordsPage.qml" line="99" />
         <source>Never saved on</source>
         <translation>保存しないサイト</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/PasswordsPage.qml" line="1" />
+        <source>Safer: a keyboard that types the logins of your own KeePass file, in every app</source>
+        <translation>より安全：お手持ちの KeePass ファイルのログイン情報を、どのアプリでも入力するキーボード</translation>
     </message>
 </context>
 <context>
@@ -1517,6 +1532,11 @@
         <location filename="../qml/components/WebTab.qml" line="276" />
         <source>%1 is in full screen</source>
         <translation>%1 は全画面表示中です</translation>
+    </message>
+    <message>
+        <location filename="../qml/components/WebTab.qml" line="1" />
+        <source>No article found on this page</source>
+        <translation>このページに記事が見つかりません</translation>
     </message>
 </context>
 <context>
