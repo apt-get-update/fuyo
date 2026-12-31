@@ -1,0 +1,34 @@
+--- a/src/core/render_widget_host_view_qt.cpp
++++ b/src/core/render_widget_host_view_qt.cpp
+@@ -971,6 +971,14 @@
+     if (!window)
+         return false;
+ 
++    // Fuyō: the compositor draws offscreen and has no screen to take its rate from: 60 Hz, on a
++    // screen of 90 too. Here and in GestureEventAck(), after The Browser 1.6.0,
++    // SPDX-FileCopyrightText: 2026 Tomasz Sterna <tomasz@sterna.link>, same licences as this file.
++    const qreal rate = window->screen() ? window->screen()->refreshRate() : 0;
++    m_uiCompositor->SetDisplayVSyncParameters(
++            base::TimeTicks(),
++            qIsFinite(rate) && rate > 0 ? base::Hertz(rate) : viz::BeginFrameArgs::DefaultInterval());
++
+     display::ScreenInfos newScreenInfos = screenInfosFromQtForUpdate(window->screen());
+ 
+     // We always want to use the scale from our current window
+@@ -1029,6 +1037,16 @@
+     if (event.GetType() != blink::WebInputEvent::Type::kGestureScrollUpdate)
+         return;
+     switch (ack_result) {
++    case blink::mojom::InputEventResultState::kConsumed:
++        // Fuyō: a glide asks for Qt's next frame now, not once its picture is there: a refresh earlier.
++        if (event.SourceDevice() == blink::WebGestureDevice::kTouchscreen
++            && event.data.scroll_update.inertial_phase == blink::WebGestureEvent::InertialPhaseState::kMomentum
++            && IsShowing()) {
++            QWindow *window = m_delegate->Window();
++            if (window && window->isExposed())
++                window->requestUpdate();
++        }
++        break;
+     case blink::mojom::InputEventResultState::kNotConsumed:
+     case blink::mojom::InputEventResultState::kNoConsumerExists:
+         WebEventFactory::sendUnhandledWheelEvent(event, delegate());

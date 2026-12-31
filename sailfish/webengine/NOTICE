@@ -11,6 +11,6 @@ RooTitanium        the droidmedia video decoder and the patches 0299, 0300, 0301
                    Copyright (C) 2026 RootGPT, GPL-3.0-or-later
                    https://github.com/RootGPT-YouTube/RooTitanium-SailfishOS
                    0299 after Rinigus' patches for SailfishOS:Chum
-The Browser 1.4.0  the design and parts of shared-gl.patch
+The Browser        the design and parts of shared-gl.patch (1.4.0), and scroll.patch (1.6.0)
                    Copyright (C) 2026 Tomasz Sterna <tomasz@sterna.link>
                    LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
