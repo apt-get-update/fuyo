@@ -64,6 +64,8 @@ image::docs/add-to-harpoon.png[Add to Harpoon,200]
 
 Or type `https://github.com/apt-get-update/fuyo` in *Add app*.
 
+🔑 For your passwords, add https://github.com/solboki/keepass-kbd[KeePass Keyboard] by Boris Solodki, in Harpoon too: a keyboard that types the logins and one-time codes of your own KeePass file, in Fuyō and in every other app.
+
 First turn on Chum testing (Qt 6 is only there): in the Chum app's Settings, switch to Testing. No Chum yet? Get it at https://chumrpm.netlify.app[chumrpm.netlify.app].
 
 By hand: turn on developer mode (Settings → Developer tools, it sets the root password), then in the Terminal app:
