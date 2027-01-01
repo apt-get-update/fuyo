@@ -28,6 +28,7 @@ git clone https://github.com/apt-get-update/fuyo && cd fuyo
 mkdir -p ~/.config/falkon/plugins ~/bin
 ln -s "$PWD"/plugins/* ~/.config/falkon/plugins/
 ln -s "$PWD"/bin/* ~/bin/
+ln -s "$PWD"/userscripts/* ~/.config/falkon/profiles/default/extensions/greasemonkey/  # needs Falkon's GreaseMonkey
 ----
 
 Tick the extensions once in Preferences → Extensions; each one has its settings there.
@@ -99,6 +100,7 @@ make phone-dials PHONE=jolla     # the desktop's Speed Dial, folders too, to the
 | image:docs/icons/redirect.svg[redirect,32] `redirect` | Sites open elsewhere, by rules of one line each (`youtube.com youtu.be = https://yewtu.be`); YouTube on Invidious by default, embeds too
 | image:docs/icons/mail.svg[mail,32] `mail` | Mail on the shoulders of giants: mbsync, notmuch, msmtp; see below
 | image:plugins/aiagent/icon.svg[aiagent,32] `aiagent` | An AI agent drives Falkon in its own gold « AI Agent » tab stack, through any MCP client (needs `tabstack`); see below
+| `asciidoc-preview` | A userscript: raw `.adoc` files, local or on the web, shown as pages; the ◐ button picks the theme (Desktop, Sumi, AsciiDoc, Solarized Dark)
 |===
 
 == Mail
