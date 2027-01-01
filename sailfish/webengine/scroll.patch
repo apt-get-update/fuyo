@@ -1,0 +1,70 @@
+--- a/src/core/render_widget_host_view_qt.cpp
++++ b/src/core/render_widget_host_view_qt.cpp
+@@ -971,6 +971,14 @@
+     if (!window)
+         return false;
+ 
++    // Fuyō: the compositor draws offscreen and has no screen to take its rate from: 60 Hz, on a
++    // screen of 90 too. Here and in GestureEventAck(), after The Browser 1.6.0,
++    // SPDX-FileCopyrightText: 2026 Tomasz Sterna <tomasz@sterna.link>, same licences as this file.
++    const qreal rate = window->screen() ? window->screen()->refreshRate() : 0;
++    m_uiCompositor->SetDisplayVSyncParameters(
++            base::TimeTicks(),
++            qIsFinite(rate) && rate > 0 ? base::Hertz(rate) : viz::BeginFrameArgs::DefaultInterval());
++
+     display::ScreenInfos newScreenInfos = screenInfosFromQtForUpdate(window->screen());
+ 
+     // We always want to use the scale from our current window
+@@ -1029,6 +1037,16 @@
+     if (event.GetType() != blink::WebInputEvent::Type::kGestureScrollUpdate)
+         return;
+     switch (ack_result) {
++    case blink::mojom::InputEventResultState::kConsumed:
++        // Fuyō: a glide asks for Qt's next frame now, not once its picture is there: a refresh earlier.
++        if (event.SourceDevice() == blink::WebGestureDevice::kTouchscreen
++            && event.data.scroll_update.inertial_phase == blink::WebGestureEvent::InertialPhaseState::kMomentum
++            && IsShowing()) {
++            QWindow *window = m_delegate->Window();
++            if (window && window->isExposed())
++                window->requestUpdate();
++        }
++        break;
+     case blink::mojom::InputEventResultState::kNotConsumed:
+     case blink::mojom::InputEventResultState::kNoConsumerExists:
+         WebEventFactory::sendUnhandledWheelEvent(event, delegate());
+--- a/src/core/render_widget_host_view_qt_delegate_item.cpp
++++ b/src/core/render_widget_host_view_qt_delegate_item.cpp
+@@ -5,6 +5,7 @@
+ #include "render_widget_host_view_qt_delegate_item.h"
+ 
+ #include "render_widget_host_view_qt_delegate_client.h"
++#include "ozone/ozone_util_qt.h"
+ 
+ #include <QtCore/qrunnable.h>
+ #include <QtCore/qthread.h>
+@@ -348,9 +349,22 @@
+         if (value.window) {
+             m_windowConnections.append(connect(value.window, &QQuickWindow::beforeRendering,
+                                                this, &RenderWidgetHostViewQtDelegateItem::onBeforeRendering, Qt::DirectConnection));
+-            m_windowConnections.append(connect(value.window, &QQuickWindow::afterFrameEnd, this,
+-                                               &RenderWidgetHostViewQtDelegateItem::onAfterFrameEnd,
+-                                               Qt::DirectConnection));
++            // Fuyō: with shared GL, Chromium's picture goes back once Qt has drawn with it. afterFrameEnd
++            // comes after the wait for the screen, most of a frame at 90 Hz, and the phone's driver
++            // makes no fence there (EGL_BAD_MATCH): each frame ended in a glFinish(). Qt only records
++            // its GL until the frame ends; beginExternalCommands() sends it, for the fence to be behind.
++            if (OzoneUtilQt::usingQtSharedGL()) {
++                m_windowConnections.append(connect(value.window, &QQuickWindow::afterRendering, this,
++                                                   [this, window = value.window] {
++                                                       window->beginExternalCommands();
++                                                       onAfterFrameEnd();
++                                                       window->endExternalCommands();
++                                                   }, Qt::DirectConnection));
++            } else {
++                m_windowConnections.append(connect(value.window, &QQuickWindow::afterFrameEnd, this,
++                                                   &RenderWidgetHostViewQtDelegateItem::onAfterFrameEnd,
++                                                   Qt::DirectConnection));
++            }
+             m_windowConnections.append(connect(value.window, SIGNAL(xChanged(int)), SLOT(onWindowPosChanged())));
+             m_windowConnections.append(
+                     connect(value.window, SIGNAL(yChanged(int)), SLOT(onWindowPosChanged())));

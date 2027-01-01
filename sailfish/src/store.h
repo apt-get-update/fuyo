@@ -219,6 +219,8 @@ public:
     // phone's pages): the interceptor's user agent, and desktopScript() for the
     // page's own scripts (navigator.userAgent...), "" with no such site.
     Q_INVOKABLE QString desktopScript() const;
+    // Reader mode: Mozilla's Readability.js and Fuyō's reader.js (data/), for WebTab.read().
+    Q_INVOKABLE QString readerScript() const;
     Q_INVOKABLE void allowSsl(const QWebEngineCertificateError &error);
 
 public slots:
@@ -262,6 +264,7 @@ private:
     QString m_keyboardPalette;
 
     QString m_dir;
+    QString m_shipped; // data/, as installed
     QVariantMap m_settings;
     QVariantList m_engines;
     QQuickWebEngineProfile *m_profile = nullptr;

@@ -54,6 +54,7 @@ image:docs/shots/sailfish-tabs.png[Tabs as the home screen's covers,300] image:d
 | 📹 Camera, video | The phone's cameras in web pages, video decoded by the phone's hardware (H.264, H.265, VP9)
 | 🐒 Userscripts | Greasemonkey scripts support
 | 🛡 AdBlock | Filter lists, with element hiding
+| 📖 Reader mode | The article alone, in the phone's font and colours
 | ↪ Redirects | Built-in redirect website support, add your own rules
 | 🎨 Colour | Each site tints its window
 |===
@@ -63,6 +64,8 @@ With https://github.com/JuhaniLehtimaeki/Harpoon[Harpoon]: pull down, *Add app*,
 image::docs/add-to-harpoon.png[Add to Harpoon,200]
 
 Or type `https://github.com/apt-get-update/fuyo` in *Add app*.
+
+🔑 For your passwords, add https://github.com/solboki/keepass-kbd[KeePass Keyboard] by Boris Solodki, in Harpoon too: a keyboard that types the logins and one-time codes of your own KeePass file, in Fuyō and in every other app.
 
 First turn on Chum testing (Qt 6 is only there): in the Chum app's Settings, switch to Testing. No Chum yet? Get it at https://chumrpm.netlify.app[chumrpm.netlify.app].
 

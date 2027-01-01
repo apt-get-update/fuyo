@@ -19,6 +19,8 @@
 #include <QtQuick>
 #include <qpa/qwindowsysteminterface.h>
 #include <private/qinputmethod_p.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 namespace {
 
@@ -263,15 +265,16 @@ void run(const QString &line)
 void listen()
 {
     const QString fifo = qEnvironmentVariable("FUYO_DRIVER");
+    // Open for writing too, so it never ends: closed and opened again after each command, it lost
+    // the one written in between.
     auto *t = QThread::create([fifo] {
-        for (;;) {
-            QFile f(fifo);
-            if (!f.open(QIODevice::ReadOnly))
-                return;
-            QTextStream in(&f);
-            QString line;
-            while (in.readLineInto(&line))
-                QMetaObject::invokeMethod(qApp, [line] { run(line); });
+        const int fd = ::open(qPrintable(fifo), O_RDWR | O_CLOEXEC);
+        QByteArray in;
+        char part[4096];
+        for (ssize_t n; (n = ::read(fd, part, sizeof part)) > 0;) {
+            in.append(part, n);
+            for (qsizetype end; (end = in.indexOf('\n')) >= 0; in.remove(0, end + 1))
+                QMetaObject::invokeMethod(qApp, [line = QString::fromUtf8(in.first(end))] { run(line); });
         }
     });
     t->start();

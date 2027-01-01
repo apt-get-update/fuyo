@@ -39,6 +39,12 @@ ROO_REV=b28450316500c649ae77aff6caad8ee3e5f3cbd1  # RootGPT-YouTube/RooTitanium-
 # $WORK count as relative, so the cache hits wherever $WORK is. The compiler is known by its
 # Nix path (the hash names its exact build), not by hashing it on every call.
 export CCACHE_DIR=$WORK/ccache CCACHE_BASEDIR=$WORK CCACHE_MAXSIZE=20G CCACHE_COMPILERCHECK=string:$TARGET_CLANG
+# The language and ccache's own version count in the key too: the same here as on the rented machine,
+# or its cache never hits. So Nix's tools go first in PATH, before the PC's of the same name.
+unset LANG LANGUAGE LC_CTYPE LC_MESSAGES
+nix=$(echo "$PATH" | tr : '\n' | grep '^/nix/store/' | paste -sd:)
+export LC_ALL=C.UTF-8 PATH="$nix:$PATH"
+case $(command -v ccache) in /nix/store/*) ;; *) echo "ccache is not the Nix shell's: $(command -v ccache)" >&2; exit 1 ;; esac
 # pkg-config finds the phone's libraries only: Nix's own (nss and others, for the host tools) stay
 # out, they are in PKG_CONFIG_HOST.
 unset PKG_CONFIG_PATH
@@ -136,8 +142,8 @@ fetch() {
     for f in 0299 0300 0301 0312 0315; do ap "$(ls $r/patches-6.140/$f-*.patch)"; done
     BT=$SRC bash "$r/scripts/apply-droidmedia.sh" >/dev/null
     # Fuyō: the cameras through gecko-camera; AV1 in hardware only; the decoder on MediaTek;
-    # Chromium's frames to Qt Quick through the phone's GPU driver
-    for f in host-tools camera codecs droid-queue shared-gl; do ap "$HERE/$f.patch"; done
+    # Chromium's frames to Qt Quick through the phone's GPU driver; scrolling at the screen's rate
+    for f in host-tools camera codecs droid-queue shared-gl scroll; do ap "$HERE/$f.patch"; done
     echo "$sum" > .fuyo-patched
     echo "fetch: sources ready in $SRC"
 }

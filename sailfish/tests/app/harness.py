@@ -25,11 +25,12 @@ SA = "https://a.test/"
 class App:
     """One Fuyo with its own home; start() again keeps it (a restart)."""
 
-    def __init__(self, factory=False, flags="", settings=""):
+    def __init__(self, factory=False, flags="", settings="", rules=""):
         self.dir = pathlib.Path(tempfile.mkdtemp(prefix="fuyo-"))
         self.net = Net(pathlib.Path(os.environ["FUYO_CERTS"]))
         self.site = f"http://127.0.0.1:{self.net.port}/"
         self.flags = flags
+        self.rules = rules  # more of QT_LOGGING_RULES
         self.process = self.screen = None
         self.home = self.dir / "home"
         self.data = self.home / "data/dragon/fuyo"
@@ -65,7 +66,7 @@ class App:
                    KEEL_THEME_PIXEL_RATIO="1.5", KEEL_SCREEN_CUTOUTS="[[471,0,90,90]]",
                    QT_QPA_PLATFORM="xcb", QT_FORCE_STDERR_LOGGING="1", LIBGL_ALWAYS_SOFTWARE="1",
                    PULSE_SERVER="/nonexistent", ALSA_CONFIG_PATH=str(HERE / "asound.conf"),  # never a sound on this PC
-                   QT_LOGGING_RULES="qt.accessibility.atspi=false", QTWEBENGINE_CHROMIUM_FLAGS="--touch-events=enabled " + self.flags)
+                   QT_LOGGING_RULES="qt.accessibility.atspi=false" + self.rules, QTWEBENGINE_CHROMIUM_FLAGS="--touch-events=enabled " + self.flags)
         self.log, self.bus, self.answers, self.logged = [], [], queue.Queue(), queue.Queue()
         self.process = subprocess.Popen(
             ["dbus-run-session", "--", os.environ["FUYO_MOCKS"], os.environ["FUYO_BIN"]],
@@ -121,7 +122,7 @@ class App:
     # --- the hand
     def do(self, command):
         end = time.monotonic() + 20 * SLOW
-        while True:  # one open per command: the driver reads up to the close
+        while True:
             try:
                 fd = os.open(self.fifo, os.O_WRONLY | os.O_NONBLOCK)
                 break

@@ -37,20 +37,50 @@ Page {
             PageHeader { title: qsTr("Passwords") }
             TextSwitch {
                 text: qsTr("Offer to save passwords")
+                description: qsTr("Kept in Falkon's database on the phone, not encrypted (Falkon's default)")
                 checked: store.settings.passwords
                 automaticCheck: false
                 onClicked: store.set("passwords", !checked)
             }
             TextSwitch {
                 text: qsTr("Fill in saved passwords")
-                description: qsTr("Kept in Falkon's database on the phone, not encrypted (Falkon's default)")
                 checked: store.settings.fillPasswords
                 automaticCheck: false
                 onClicked: store.set("fillPasswords", !checked)
             }
+            // The better place for them: Boris Solodki's keyboard (a tap opens its site).
+            BackgroundItem {
+                id: keepass
+                height: words.height + 2 * Theme.paddingMedium
+                onClicked: { app.openTab("https://github.com/solboki/keepass-kbd"); app.toSite() }
+                Icon {
+                    id: key
+                    x: Theme.horizontalPageMargin
+                    anchors.verticalCenter: parent.verticalCenter
+                    source: "image://theme/icon-m-keys"
+                    highlighted: keepass.highlighted
+                }
+                Column {
+                    id: words
+                    anchors { left: key.right; leftMargin: Theme.paddingLarge; right: parent.right; rightMargin: Theme.horizontalPageMargin; verticalCenter: parent.verticalCenter }
+                    Label {
+                        width: parent.width
+                        text: "KeePass Keyboard"
+                        truncationMode: TruncationMode.Fade
+                        color: keepass.highlighted ? pageStack.palette.highlightColor : Theme.primaryColor
+                    }
+                    Label {
+                        width: parent.width
+                        text: qsTr("Safer: a keyboard that types the logins of your own KeePass file, in every app")
+                        wrapMode: Text.Wrap
+                        font.pixelSize: Theme.fontSizeExtraSmall
+                        color: keepass.highlighted ? pageStack.palette.secondaryHighlightColor : Theme.secondaryColor
+                    }
+                }
+            }
 
             ViewPlaceholder {
-                enabled: page.logins.length === 0
+                enabled: page.logins.length === 0 && store.settings.passwords
                 text: qsTr("No passwords yet")
                 hintText: qsTr("Fuyō offers to keep one when you log in on a site")
             }

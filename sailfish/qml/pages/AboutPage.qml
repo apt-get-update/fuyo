@@ -100,6 +100,7 @@ Page {
             Thanks { name: "RooTitanium"; what: qsTr("Video decoded by the phone's hardware"); url: "https://github.com/RootGPT-YouTube/RooTitanium-SailfishOS" }
             Thanks { name: "The Browser"; what: qsTr("Pages drawn by the phone's graphics chip"); url: "https://git.chrome.pl/RedHerring/-/packages" }
             Thanks { name: "Autoconsent"; what: qsTr("Refusing cookie banners"); url: "https://github.com/duckduckgo/autoconsent" }
+            Thanks { name: "Readability"; what: qsTr("Reader mode, as in Firefox"); url: "https://github.com/mozilla/readability" }
         }
         VerticalScrollDecorator {}
     }

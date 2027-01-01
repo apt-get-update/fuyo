@@ -6,7 +6,7 @@ import "../components"
 // The tabs: cards two across, as the home screen's app covers: each its page's picture (from
 // the last start for a tab not shown yet; its icon for one never shown), its title on a fade of
 // its site's colour. A tap shows
-// it; a swipe to the left closes it (a round × shows as it goes); a long press and a drag moves it. Pull down: close
+// it; a swipe to the left closes it (it fades away under a ×); a long press and a drag moves it. Pull down: close
 // all, reopen the last closed (Falkon's ClosedTabsManager). At the foot, under the thumb: new tab.
 Page {
     id: page
@@ -58,7 +58,7 @@ Page {
             id: cell
             width: grid.cellWidth
             height: grid.cellHeight
-            z: area.held ? 10 : 0
+            z: area.held || area.swiping || away.running ? 10 : 0
 
             Item {
                 id: card
@@ -87,7 +87,7 @@ Page {
                     Rectangle {
                         anchors.fill: parent
                         visible: model.thumb === ""
-                        color: model.color !== "" ? Theme.rgba(model.color, 0.35) : Theme.rgba(pageStack.palette.highlightBackgroundColor, 0.15)
+                        color: model.color ? Theme.rgba(model.color, 0.35) : Theme.rgba(pageStack.palette.highlightBackgroundColor, 0.15)
                     }
                     Image {
                         id: icon
@@ -110,7 +110,7 @@ Page {
                         height: title.height + 3 * Theme.paddingLarge
                         gradient: Gradient {
                             GradientStop { position: 0; color: "transparent" }
-                            GradientStop { position: 1; color: model.color !== "" ? Qt.darker(model.color, 1.6) : Qt.rgba(0, 0, 0, 0.85) }
+                            GradientStop { position: 1; color: model.color ? Qt.darker(model.color, 1.6) : Qt.rgba(0, 0, 0, 0.85) }
                         }
                     }
                     Label {
@@ -124,8 +124,9 @@ Page {
                     }
                     Rectangle { // pressed (a moment after the touch: a scroll lights nothing), and all
                         anchors.fill: parent // through a swipe that closes it, as the home screen's covers
-                        visible: area.lit && area.pressed && !area.moved || area.swiping || away.running
-                        color: Theme.rgba(pageStack.palette.highlightBackgroundColor, Theme.highlightBackgroundOpacity)
+                        readonly property bool closing: area.swiping || away.running
+                        visible: area.lit && area.pressed && !area.moved || closing
+                        color: Theme.rgba(pageStack.palette.highlightBackgroundColor, closing ? Theme.opacityLow : Theme.highlightBackgroundOpacity)
                     }
                 }
                 // Swiped: the home screen's own closing graphic, as its covers show it (and the
@@ -134,7 +135,8 @@ Page {
                     anchors.centerIn: shot
                     source: "image://theme/graphic-close-app"
                     color: Theme.lightPrimaryColor
-                    opacity: area.swiping || away.running ? Math.min(1, -2 * card.x / card.width) : 0
+                    scale: shot.width / Theme.coverSizeLarge.width
+                    opacity: area.swiping ? -2 * card.x / card.width : away.running ? 1 : 0
                     visible: opacity > 0
                 }
                 Item {
@@ -146,8 +148,9 @@ Page {
                 }
             }
 
-            // A tap shows the tab; a swipe to the left closes it (past a third of its width); a
-            // long press lifts it, and a drag moves it among the others.
+            // A tap shows the tab; a swipe to the left closes it (past a third of its width; the card
+            // follows for half of it, no further); a long press lifts it, and a drag moves it among
+            // the others.
             MouseArea {
                 id: area
                 anchors.fill: parent
@@ -157,7 +160,10 @@ Page {
                 property bool held
                 property bool lit
                 Timer { id: light; interval: 120; onTriggered: area.lit = area.pressed && !area.moved && !grid.moving }
-                onPressed: function (m) { p0 = Qt.point(m.x, m.y); moved = swiping = held = lit = false; light.restart() }
+                onPressed: function (m) {
+                    if (away.running) { m.accepted = false; return } // on its way out
+                    p0 = Qt.point(m.x, m.y); moved = swiping = held = lit = false; light.restart()
+                }
                 onPressAndHold: if (!moved) { held = moved = true; preventStealing = true; grid.interactive = false }
                 onPositionChanged: function (m) {
                     if (held) {
@@ -174,7 +180,7 @@ Page {
                         swiping = moved = true
                         preventStealing = true
                     }
-                    if (swiping) card.x = Math.min(0, dx)
+                    if (swiping) card.x = Math.max(-card.width / 2, Math.min(0, dx + Theme.startDragDistance)) // no jump at its start
                 }
                 onReleased: end(true)
                 onCanceled: end(false)
@@ -193,12 +199,13 @@ Page {
                 NumberAnimation { target: card; property: "x"; to: 0; duration: 200; easing.type: Easing.OutQuad }
                 NumberAnimation { target: card; property: "y"; to: 0; duration: 200; easing.type: Easing.OutQuad }
             }
-            NumberAnimation {
+            // As a cover on the home screen (SwitcherItem's closeAnimation): it fades where it is, sinking a little.
+            ParallelAnimation {
                 id: away
-                target: card; property: "x"; to: -cell.width; duration: 200; easing.type: Easing.InQuad
-                onStopped: app.closeTab(index)
+                NumberAnimation { target: card; property: "opacity"; to: 0; duration: 200 }
+                NumberAnimation { target: card; property: "y"; to: card.height / 4; duration: 200 }
+                onFinished: app.closeTab(index)
             }
-
         }
         VerticalScrollDecorator {}
     }
