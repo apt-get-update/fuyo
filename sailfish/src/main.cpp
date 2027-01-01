@@ -65,10 +65,21 @@ int main(int argc, char **argv)
     // Before the engine starts: viewport meta and overlay scrollbars (mobile pages), and fewer
     // renderer processes; hidden tabs are frozen, then discarded, by the QML (recommendedState).
     QByteArray flags = qgetenv("QTWEBENGINE_CHROMIUM_FLAGS");
+    // The finger comes in slower than the screen draws (90 Hz): a frame without a new position gets a
+    // predicted one, else the page stops for that frame. The option as The Browser 1.6.0 (Tomasz Sterna).
+    if (!flags.contains("--enable-features="))
+        flags += " --enable-features=WaitForLateScrollEvents:mode/UseScrollPredictorForEmptyQueue";
+    flags += " --enable-smooth-scrolling";
     // Graphics memory: Chromium takes Linux for a desktop (512 MB of page tiles, 256 MB of images);
     // these are its own limits for an Android phone.
     qputenv("QTWEBENGINE_CHROMIUM_FLAGS", flags + " --enable-embedded-switches --renderer-process-limit=3 --process-per-site"
                                                   " --force-gpu-mem-available-mb=256 --force-gpu-mem-discardable-limit-mb=128");
+    // Qt's own pacing: it waits for the compositor's frame callback, then swaps at once. Keel turns it
+    // off for Silica's lists (the swap waits for the screen instead); with the engine's pictures that
+    // is a turn late too often. A page scrolled on the Jolla Phone, 90 Hz: 73 pictures a second and
+    // 26 % late with the swap waiting, 81 and 14 % so. Before Keel, which keeps what is set.
+    if (!qEnvironmentVariableIsSet("QT_WAYLAND_FORCE_NONBLOCKING_SWAP_SUPPORT"))
+        qputenv("QT_WAYLAND_FORCE_NONBLOCKING_SWAP_SUPPORT", "1");
     // Sailjail (firejail) already jails the app, and Chromium's own sandbox cannot start inside
     // it (its chroot fails): off there, on when run outside (the jail sets NoNewPrivs).
     // NoNewPrivs alone is no jail: firejail's own marks too.

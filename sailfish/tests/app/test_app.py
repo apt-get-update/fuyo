@@ -57,6 +57,25 @@ class Bar(Case):
         self.app.until(lambda: self.app.js("browser.barShown") is True, "a tab opened behind shows the bar")
 
 
+class Still(Case):
+    """Nothing moves: nothing is drawn. A window that draws for ever costs the battery, and makes each
+    picture of a scroll wait behind it (Keel before 36.20: a hidden glass asked for frame after frame)."""
+    options = {"rules": ";qt.scenegraph.time.renderloop=true"}
+
+    def frames(self, state):
+        time.sleep(1.5)
+        self.app.log.clear()
+        time.sleep(2)
+        drawn = sum("frame rendered" in line for line in self.app.log)
+        self.assertLess(drawn, 10, f"frames in 2 s, {state}")
+
+    def test_still(self):
+        self.app.js("browser.barShown = true")
+        self.frames("the bar shown")
+        self.app.js("browser.barShown = false")
+        self.frames("the bar hidden")
+
+
 class Menu(Case):
     def tearDown(self):
         if "History" in self.app.seen():
