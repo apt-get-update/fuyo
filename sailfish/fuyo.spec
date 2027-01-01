@@ -1,20 +1,20 @@
 # 扶揺 Fuyō for Sailfish OS (aarch64): a Silica UI on Keel (Silica on Qt 6, our fork)
 # over its own QtWebEngine 6.140 (fuyo-webengine). Built by sailfish/build.sh rpm on the build machine.
 Name:       fuyo
-Version:    0.5.2
-Release:    6
+Version:    0.6.0
+Release:    1
 Summary:    Web browser, built on KDE Falkon's code
 License:    GPL-3.0-or-later
 URL:        https://github.com/apt-get-update/fuyo
-Requires:   shipwright-keel-silica >= 0.1.0-36.17
-Requires:   shipwright-keel-sailfishapp >= 0.1.0-17.1
+Requires:   shipwright-keel-silica >= 0.1.0-36.21
+Requires:   shipwright-keel-sailfishapp >= 0.1.0-17.2
 Requires:   shipwright-keel-platform-webview
 Requires:   shipwright-keel-platform-pickers >= 0.1.0-22.1
 # Nemo.Ngf: the haptics (Silica's pulley); without it they are silently gone.
 Requires:   shipwright-keel-nemo-compat
 Requires:   qt6-qtdeclarative
 # Its own engine, never Chum's: an older Chromium on the data of this one loses the cookies.
-Requires:   fuyo-webengine >= 6.140.1-1
+Requires:   fuyo-webengine >= 6.140.1-5
 %global __requires_exclude ^libQt6WebEngine.*$
 Requires:   qt6-qtwayland
 # Keel's build of the keyboard's plugin: Chum's does not tell the keyboard's size, and the address sits on it.
