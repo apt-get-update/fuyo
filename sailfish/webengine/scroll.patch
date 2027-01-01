@@ -32,3 +32,39 @@
      case blink::mojom::InputEventResultState::kNotConsumed:
      case blink::mojom::InputEventResultState::kNoConsumerExists:
          WebEventFactory::sendUnhandledWheelEvent(event, delegate());
+--- a/src/core/render_widget_host_view_qt_delegate_item.cpp
++++ b/src/core/render_widget_host_view_qt_delegate_item.cpp
+@@ -5,6 +5,7 @@
+ #include "render_widget_host_view_qt_delegate_item.h"
+ 
+ #include "render_widget_host_view_qt_delegate_client.h"
++#include "ozone/ozone_util_qt.h"
+ 
+ #include <QtCore/qrunnable.h>
+ #include <QtCore/qthread.h>
+@@ -348,9 +349,22 @@
+         if (value.window) {
+             m_windowConnections.append(connect(value.window, &QQuickWindow::beforeRendering,
+                                                this, &RenderWidgetHostViewQtDelegateItem::onBeforeRendering, Qt::DirectConnection));
+-            m_windowConnections.append(connect(value.window, &QQuickWindow::afterFrameEnd, this,
+-                                               &RenderWidgetHostViewQtDelegateItem::onAfterFrameEnd,
+-                                               Qt::DirectConnection));
++            // Fuyō: with shared GL, Chromium's picture goes back once Qt has drawn with it. afterFrameEnd
++            // comes after the wait for the screen, most of a frame at 90 Hz, and the phone's driver
++            // makes no fence there (EGL_BAD_MATCH): each frame ended in a glFinish(). Qt only records
++            // its GL until the frame ends; beginExternalCommands() sends it, for the fence to be behind.
++            if (OzoneUtilQt::usingQtSharedGL()) {
++                m_windowConnections.append(connect(value.window, &QQuickWindow::afterRendering, this,
++                                                   [this, window = value.window] {
++                                                       window->beginExternalCommands();
++                                                       onAfterFrameEnd();
++                                                       window->endExternalCommands();
++                                                   }, Qt::DirectConnection));
++            } else {
++                m_windowConnections.append(connect(value.window, &QQuickWindow::afterFrameEnd, this,
++                                                   &RenderWidgetHostViewQtDelegateItem::onAfterFrameEnd,
++                                                   Qt::DirectConnection));
++            }
+             m_windowConnections.append(connect(value.window, SIGNAL(xChanged(int)), SLOT(onWindowPosChanged())));
+             m_windowConnections.append(
+                     connect(value.window, SIGNAL(yChanged(int)), SLOT(onWindowPosChanged())));

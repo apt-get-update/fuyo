@@ -5,7 +5,7 @@
 %global __requires_exclude ^libQt6WebEngine.*$
 Name:       fuyo-webengine
 Version:    6.140.1
-Release:    4
+Release:    5
 Summary:    QtWebEngine 6.140 with the phone's camera and hardware video, for Fuyō
 # Qt's choice (LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only) with RootGPT's droidmedia
 # decoder (RooTitanium, GPL-3.0-or-later) leaves GPL-3.0-only.
